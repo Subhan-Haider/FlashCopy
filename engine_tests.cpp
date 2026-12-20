@@ -79,9 +79,13 @@ int main(){
         auto refused=fc::run(more,control);
         expect(refused.errors==1&&fs::exists(single)&&fs::file_size(dst/single.filename())==0);
     }
+    auto nested=src/"nested"/"level";
+    fs::create_directories(nested);
+    std::ofstream(nested/"item.txt")<<"content";
+    fc::Job fanout{{src.native()},{dst.native(),second.native()}};
+    auto result2=fc::run(fanout,control);
+    expect(result2.errors==0&&result2.files==82&&result2.copied==42);
+    for(auto& to:{dst,second})expect(fs::file_size(to/"src"/"nested"/"level"/"item.txt")==7);
     fs::remove_all(root);
     std::cout<<"Engine tests passed\n";
 }
-
-
-

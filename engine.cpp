@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 #include <chrono>
-#include <set>
+#include <cwchar>
 namespace fc {
 namespace {
 namespace fs=std::filesystem;
@@ -48,17 +48,29 @@ struct File {
         check(SetFileInformationByHandle(h,FileDispositionInfo,&i,sizeof i));
     }
 };
-DWORD attrs(const P&p){
+DWORD rawAttrs(const S&p){
     DWORD a=GetFileAttributesW(p.c_str());
     if(a==INVALID_FILE_ATTRIBUTES){
         DWORD e=GetLastError();
         if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return 0;
         check(FALSE);
     }
-    if(a&FILE_ATTRIBUTE_REPARSE_POINT) throw S(L"Reparse point refused: ")+p.native();
+    if(a&FILE_ATTRIBUTE_REPARSE_POINT) throw S(L"Reparse point refused: ")+p;
     return a;
 }
+DWORD attrs(const P& p){return rawAttrs(p.native());}
 void safe(const P&p){
+    // Avoid allocating a new parsed path for every parent in extended DOS paths.
+    if(p.native().starts_with(LR"(\\?\)")&&p.native().size()>=7&&p.native()[5]==L':'){
+        S path=p.native();
+        while(path.size()>6){
+            rawAttrs(path);
+            auto end=path.rfind(L'\\');
+            if(end==S::npos)break;
+            path.resize(end);
+        }
+        return;
+    }
     for(P q=p;!q.empty();q=q.parent_path()){
         if(q.native().size()<=6 && q.native().starts_with(LR"(\\?\)"))break;
         attrs(q);
@@ -84,14 +96,32 @@ bool under(const P&a,const P&b){
     if(y.back()!=L'\\')y+=L'\\';
     return x.size()>=y.size() && CompareStringOrdinal(x.data(),int(y.size()),y.data(),int(y.size()),TRUE)==CSTR_EQUAL;
 }
-struct Item {P src,dst; uint64_t size; fs::file_time_type modified;};
+struct Item {P src,dst; uint64_t size; FILETIME modified;};
+struct Search {
+    HANDLE h;
+    ~Search(){if(h!=INVALID_HANDLE_VALUE)FindClose(h);}
+};
+WIN32_FILE_ATTRIBUTE_DATA metadata(const P& path) {
+    WIN32_FILE_ATTRIBUTE_DATA m{};
+    check(GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&m));
+    if(m.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)throw S(L"Reparse point refused: ")+path.native();
+    return m;
+}
+int compareModified(const P& path,const FILETIME& modified){
+    auto m=metadata(path);
+    return CompareFileTime(&m.ftLastWriteTime,&modified);
+}
 void noStreams(const P&p,HANDLE file){
-    DWORD flags{};
-    check(GetVolumeInformationByHandleW(file,nullptr,0,nullptr,nullptr,&flags,nullptr,0));
-    if(!(flags&FILE_NAMED_STREAMS))return;
+
     WIN32_FIND_STREAM_DATA d{};
     HANDLE h=FindFirstStreamW(p.c_str(),FindStreamInfoStandard,&d,0);
-    check(h!=INVALID_HANDLE_VALUE);
+    if(h==INVALID_HANDLE_VALUE){
+        auto error=GetLastError();
+        DWORD flags{};
+        check(GetVolumeInformationByHandleW(file,nullptr,0,nullptr,nullptr,&flags,nullptr,0));
+        if(!(flags&FILE_NAMED_STREAMS))return;
+        throw std::system_error(error,std::system_category());
+    }
     bool extra=wcscmp(d.cStreamName,L"::$DATA")||FindNextStreamW(h,&d);
     DWORD e=GetLastError();
     FindClose(h);
@@ -145,20 +175,44 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
             for(auto&q:sources)if(under(root,q)||under(q,root))throw S(L"Source and output overlap");
             for(auto&q:roots)if(under(root,q)||under(q,root))throw S(L"Duplicate output root");
             roots.push_back(root);
-            auto add=[&](const P&p,const P&target){
+            // Enumerate once per source tree. Fan out the same snapshot to all outputs.
+        }
+        for(auto&s:sources){
+            std::vector<P> folders;
+            auto add=[&](const P&p,const auto& data){
                 gate();
-                DWORD a=attrs(p);
-                if(!a)throw S(L"Missing source: ")+p.native();
-                if(a&FILE_ATTRIBUTE_DIRECTORY){dirs.push_back(target);return;}
-                auto size=fs::file_size(p);
-                work.push_back({p,target,size,fs::last_write_time(p)});
-                st.total+=size;
-                if((++st.files%128)==1){st.current=p.native();report();}
+                DWORD a=data.dwFileAttributes;
+                if(a&FILE_ATTRIBUTE_REPARSE_POINT)throw S(L"Reparse point refused: ")+p.native();
+                if(a&FILE_ATTRIBUTE_DIRECTORY)folders.push_back(p);
+                auto relative=p.native().substr(s.native().size()-s.filename().native().size());
+                for(auto&d:dests){
+                    auto target=d/relative;
+                    if(a&FILE_ATTRIBUTE_DIRECTORY){dirs.push_back(std::move(target));continue;}
+                    uint64_t size=uint64_t(data.nFileSizeHigh)<<32|data.nFileSizeLow;
+                    work.push_back({p,std::move(target),size,data.ftLastWriteTime});
+                    st.total+=size;
+                    if((++st.files%128)==1){st.current=p.native();report();}
+                }
             };
-            add(s,root);
-            if(attrs(s)&FILE_ATTRIBUTE_DIRECTORY)
-                for(auto&entry:fs::recursive_directory_iterator(s))
-                    add(entry.path(),root/P(entry.path().native().substr(s.native().size()+1)));
+            add(s,metadata(s));
+            while(!folders.empty()){
+                gate();
+                auto folder=std::move(folders.back());
+                folders.pop_back();
+                safe(folder);
+                WIN32_FIND_DATAW entry{};
+                auto pattern=folder/L"*";
+                Search search{FindFirstFileExW(pattern.c_str(),FindExInfoBasic,&entry,FindExSearchNameMatch,nullptr,FIND_FIRST_EX_LARGE_FETCH)};
+                if(search.h==INVALID_HANDLE_VALUE&&GetLastError()==ERROR_INVALID_PARAMETER)
+                    search.h=FindFirstFileW(pattern.c_str(),&entry);
+                if(search.h==INVALID_HANDLE_VALUE&&GetLastError()==ERROR_FILE_NOT_FOUND)continue;
+                check(search.h!=INVALID_HANDLE_VALUE);
+                do{
+                    if(wcscmp(entry.cFileName,L".")&&wcscmp(entry.cFileName,L".."))
+                        add(folder/entry.cFileName,entry);
+                }while(FindNextFileW(search.h,&entry));
+                if(GetLastError()!=ERROR_NO_MORE_FILES)check(FALSE);
+            }
         }
         for(auto&dir:dirs){
             gate(); safe(dir);
@@ -179,11 +233,11 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                 auto&[src,dst,size,modified]=work[i];
                 try{
                     gate();
-                    safe(src);safe(dst);
+                    safe(src);safe(dst.parent_path());
                     bool replace=j.conflict==Conflict::Replace;
                     DWORD a=attrs(dst);
                     if(a&FILE_ATTRIBUTE_DIRECTORY)throw S(L"Destination is a directory");
-                    if(a&&j.mode==Mode::Update&&fs::last_write_time(dst)<modified){
+                    if(a&&j.mode==Mode::Update&&compareModified(dst,modified)<0){
                         replace=j.conflict!=Conflict::Rename;
                     }else if(a&&(j.mode==Mode::Update||j.conflict==Conflict::Skip)){
                         std::lock_guard lock(mutex);
@@ -206,7 +260,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                     check(GetFileInformationByHandle(in.h,&meta));
                     if(meta.dwFileAttributes&(FILE_ATTRIBUTE_ENCRYPTED|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE))throw S(L"Unsupported source attributes");
                     if((uint64_t(meta.nFileSizeHigh)<<32|meta.nFileSizeLow)!=size)throw S(L"Source size changed");
-                    if(fs::last_write_time(src)!=modified)throw S(L"Source changed after scan");
+                    if(CompareFileTime(&meta.ftLastWriteTime,&modified)!=0)throw S(L"Source changed after scan");
                     ULARGE_INTEGER available{};
                     check(GetDiskFreeSpaceExW(dst.parent_path().c_str(),&available,nullptr,nullptr));
                     if(available.QuadPart<size)throw S(L"Insufficient space for staged file");
@@ -218,7 +272,9 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                     P tmp=dst.parent_path()/(L".flashcopy-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetCurrentThreadId())+L"-"+std::to_wstring(i)+L".part");
                     File out(CreateFileW(tmp.c_str(),GENERIC_WRITE|GENERIC_READ|DELETE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
                     try{
-                        if(buf.empty()){buf.resize(1024*1024);ref.resize(buf.size());}
+                        auto capacity=size>256*1024 ? 1024*1024u : 64*1024u;
+                        if(buf.size()<capacity)buf.resize(capacity);
+                        if((j.verify||move||j.sha256)&&ref.size()<buf.size())ref.resize(buf.size());
                         Digest sourceHash(j.sha256),targetHash(j.sha256);
                         for(unsigned pass=0;pass<1u+(j.verify||move||j.sha256);pass++){
                             if(pass){
@@ -250,7 +306,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                         if(uint64_t(actual.QuadPart)!=size)throw S(L"Destination size mismatch");
                         check(SetFileTime(out.h,&meta.ftCreationTime,nullptr,&meta.ftLastWriteTime));
                         gate();safe(dst);
-                        if(a&&replace&&j.mode==Mode::Update&&fs::last_write_time(dst)>=modified)
+                        if(a&&replace&&j.mode==Mode::Update&&compareModified(dst,modified)>=0)
                             throw S(L"Target changed during update");
                         publish(out.h,dst,replace&&a);
                     }catch(...){out.discard();throw;}
@@ -275,7 +331,3 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
     return st;
 }
 }
-
-
-
-
