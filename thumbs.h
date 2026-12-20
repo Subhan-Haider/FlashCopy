@@ -1,12 +1,13 @@
 #pragma once
 #include <windows.h>
-#include <string>
+#include "mobile.h"
 namespace thumbs {
 inline constexpr UINT Ready=WM_APP+43;
-void start(HWND list);
+using ReaderFactory=std::function<mobile::Reader(fc::Control&)>;
+void start(HWND list,ReaderFactory source={});
 void stop();
 void reset();
 bool active();
-int image(const std::wstring& fullPath);
+int image(const mobile::Item& item);
 void refresh();
 }

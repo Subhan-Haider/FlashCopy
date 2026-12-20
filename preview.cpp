@@ -30,8 +30,8 @@ std::wstring preview(const fc::Job& input, std::atomic_bool& cancel) {
     if (cancel.load()) out << L"Preview cancelled. Counts are partial.\r\n";
     out << (plan.mode == fc::Mode::Move ? L"Planned moves" : L"Planned writes")
         << L"  " << stats.copied << L"    Skipped  " << stats.skipped
-        << L"    Errors  " << stats.errors << L"\r\n"
-        << L"No files changed. Access, available space and file contents are unchecked.\r\n"
+        << L"    Filtered  " <<stats.filtered<< L"    Errors  " << stats.errors << L"\r\n"
+        << L"No files changed. Access, available space and stream preservation are unchecked.\r\n"
         << L"Paths may change before transfer. Empty directories are omitted.\r\n\r\n"
         << lines;
     if (truncated) out << L"Additional entries omitted.\r\n";

@@ -29,7 +29,7 @@ inline bool load(const std::filesystem::path& path,Form& form){
     if(!in.read(tag,4)||std::string(tag,4)!="FCP1")return false;
     Form temp;
     auto& v=temp.options;
-    if(!in.read(reinterpret_cast<char*>(v.data()),16)||v[0]>2||v[1]>2||v[2]>5||v[3]>2)return false;
+    if(!in.read(reinterpret_cast<char*>(v.data()),16)||v[0]>2||v[1]>4||v[2]>5||v[3]>2)return false;
     if((v[0]==2&&v[1]!=2)||(v[0]&&v[3]==1))return false;
     for(auto p:{&temp.source,&temp.destination}){
         uint32_t n;

@@ -6,7 +6,7 @@
 #include <vector>
 namespace fc {
 enum class Mode {Copy,Move,Update};
-enum class Conflict {Skip,Rename,Replace};
+enum class Conflict {Skip,Rename,Replace,Different,Incremental};
 struct Job {
     std::vector<std::wstring> sources,destinations;
     Mode mode=Mode::Copy;
@@ -19,6 +19,9 @@ struct Job {
     uint64_t minBytes=0,maxBytes=0;
     std::wstring extensions;
     bool resume=false;
+    using Pair=std::pair<std::wstring,std::wstring>;
+    std::vector<Pair> retryOnly;
+    std::function<void(const Pair&)> onFailure;
 };
 struct Control { std::atomic_bool pause{},cancel{}; };
 struct Stats {
@@ -28,8 +31,8 @@ struct Stats {
     bool scanning=true;
     unsigned workers=0;
     std::wstring strategy;
-    uint64_t filtered=0;
+    uint64_t filtered=0,verified=0,finalBytes=0,resumed=0,readBytes=0;
+    unsigned active=0;
 };
 Stats run(const Job&,Control&,std::function<void(const Stats&)> progress={},std::function<void(const std::wstring&)> log={});
 }
-

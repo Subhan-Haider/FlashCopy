@@ -15,10 +15,12 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using Path=std::wstring;
 constexpr int side=64,slots=96;
-struct Request { Path path; unsigned generation; };
+struct Request { mobile::Item item; unsigned generation; };
 struct Result { Request job; std::array<DWORD,side*side> pixels{}; bool ok=false; };
 struct Worker {
     HWND parent;
+    ReaderFactory source;
+    fc::Control control;
     std::mutex guard;
     std::condition_variable cv;
     bool quitting=false;
@@ -44,9 +46,10 @@ HBITMAP bitmap(const DWORD* data){
     if(result)memcpy(bits,data,side*side*sizeof(DWORD));
     return result;
 }
+bool render(IWICImagingFactory*,IWICBitmapDecoder*,Result&);
 bool decode(IWICImagingFactory* factory,Result& result){
     if(!factory)return false;
-    auto& path=result.job.path;
+    auto& path=result.job.item.id;
     auto start=path.starts_with(LR"(\\?\)")?4u:0u;
     if(path.size()<start+3||path[start+1]!=L':'||path[start+2]!=L'\\')return false;
     auto root=path.substr(start,3);
@@ -60,6 +63,22 @@ bool decode(IWICImagingFactory* factory,Result& result){
         (meta.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|FILE_ATTRIBUTE_ENCRYPTED)))return false;
     ComPtr<IWICBitmapDecoder> decoder;
     if(FAILED(factory->CreateDecoderFromFileHandle(reinterpret_cast<ULONG_PTR>(f.h),nullptr,WICDecodeMetadataCacheOnDemand,&decoder)))return false;
+    return render(factory,decoder.Get(),result);
+}
+bool decodePhone(IWICImagingFactory* factory,Result& result,const mobile::Reader& reader){
+    std::vector<BYTE> bytes;
+    reader(result.job.item,[&](std::span<const char> chunk){
+        if(chunk.size()>(16u<<20)-bytes.size())throw mobile::S(L"Preview too large");
+        bytes.insert(bytes.end(),chunk.begin(),chunk.end());
+    });
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    if(bytes.empty()||FAILED(factory->CreateStream(&stream))||
+       FAILED(stream->InitializeFromMemory(bytes.data(),DWORD(bytes.size())))||
+       FAILED(factory->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder)))return false;
+    return render(factory,decoder.Get(),result);
+}
+bool render(IWICImagingFactory* factory,IWICBitmapDecoder* decoder,Result& result){
     ComPtr<IWICBitmapSource> src;
     if(FAILED(decoder->GetThumbnail(&src))){
         ComPtr<IWICBitmapFrameDecode> frame;
@@ -84,6 +103,7 @@ void run(Worker* w){
     auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     ComPtr<IWICImagingFactory> factory;
     if(SUCCEEDED(hr))CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory));
+    mobile::Reader reader;
     for(;;){
         Result result;
         std::unique_lock lock(w->guard);
@@ -91,13 +111,19 @@ void run(Worker* w){
         if(w->quitting)break;
         result.job=std::move(w->todo.front());w->todo.pop_front();
         lock.unlock();
-        result.ok=decode(factory.Get(),result);
+        try{
+            if(w->source&&factory){
+                if(!reader)reader=w->source(w->control);
+                result.ok=decodePhone(factory.Get(),result,reader);
+            }else if(!w->source)result.ok=decode(factory.Get(),result);
+        }catch(...){result.ok=false;}
         lock.lock();
         if(!w->quitting&&w->generation==result.job.generation){
             w->done.push_back(std::move(result));
             if(w->done.size()==1)PostMessage(w->parent,Ready,0,0);
         }
     }
+    reader={};
     factory.Reset();
     if(SUCCEEDED(hr))CoUninitialize();
 }
@@ -112,7 +138,7 @@ void reset(){
 }
 void stop(){
     if(!worker)return;
-    {std::lock_guard lock(worker->guard);worker->quitting=true;}
+    {std::lock_guard lock(worker->guard);worker->quitting=true;worker->control.cancel=true;}
     worker->cv.notify_all();
     if(worker->thread.joinable())worker->thread.join();
     worker.reset();
@@ -120,7 +146,7 @@ void stop(){
     ImageList_Destroy(icons);icons=nullptr;
     cache={};
 }
-void start(HWND list){
+void start(HWND list,ReaderFactory source){
     stop();
     view=list;
     icons=ImageList_Create(side,side,ILC_COLOR32,slots+1,1);
@@ -131,19 +157,21 @@ void start(HWND list){
     if(bmp)DeleteObject(bmp);
     if(!ready){ImageList_Destroy(icons);return;}
     worker=std::make_unique<Worker>();
+    worker->source=std::move(source);
     worker->parent=GetParent(view);
     try{worker->thread=std::thread(run,worker.get());}
     catch(...){stop();return;}
     ListView_SetImageList(view,icons,LVSIL_SMALL);
     InvalidateRect(view,nullptr,FALSE);
 }
-int image(const Path& path){
+int image(const mobile::Item& item){
+    auto& path=item.id;
     if(!worker||path.empty())return 0;
     for(auto& slot:cache)if(slot.name==path){slot.stamp=++clockTick;return slot.index;}
     auto& w=*worker;
     std::lock_guard lock(w.guard);
     if(w.pending.size()<32&&w.pending.insert(path).second){
-        w.todo.push_back({path,w.generation});w.cv.notify_one();
+        w.todo.push_back({item,w.generation});w.cv.notify_one();
     }
     return 0;
 }
@@ -151,10 +179,10 @@ void refresh(){
     if(!worker)return;
     auto& w=*worker;
     std::deque<Result> batch;
-    {std::lock_guard lock(w.guard);batch.swap(w.done);for(auto& r:batch)w.pending.erase(r.job.path);}
+    {std::lock_guard lock(w.guard);batch.swap(w.done);for(auto& r:batch)w.pending.erase(r.job.item.id);}
     for(auto& r:batch){
         auto it=std::min_element(cache.begin(),cache.end(),[](auto& a,auto& b){return a.stamp<b.stamp;});
-        *it={std::move(r.job.path),0,++clockTick};
+        *it={std::move(r.job.item.id),0,++clockTick};
         if(r.ok){
             auto bmp=bitmap(r.pixels.data());
             int idx=int(it-cache.begin())+1;

@@ -192,11 +192,11 @@ void scanWpd(const Device& d,fc::Control& c,Emit emit,Log log){
         }
     }
 }
-Reader wpdReader(const Device& d,fc::Control& c){
+static Reader deviceReader(const Device& d,fc::Control& c,bool preview){
     gate(c);
     auto s=std::make_shared<Session>(d);
     check(s->content->Transfer(&s->resources),L"Open device resources");
-    return [s,&c](const Item& item,const Sink& sink){
+    return [s,&c,preview](const Item& item,const Sink& sink){
         gate(c);
         auto split=item.id.find(L'\n');
         if(split==S::npos)throw S(L"Invalid device item");
@@ -216,7 +216,14 @@ Reader wpdReader(const Device& d,fc::Control& c){
         }
         DWORD hint=0;
         ComPtr<IStream> stream;
-        check(s->resources->GetStream(id.c_str(),WPD_RESOURCE_DEFAULT,STGM_READ,&hint,&stream),L"Cannot read device file");
+        constexpr uint64_t thumbnailLimit=2u<<20,photoLimit=16u<<20;
+        bool thumbnail=preview&&SUCCEEDED(s->resources->GetStream(id.c_str(),WPD_RESOURCE_THUMBNAIL,STGM_READ,&hint,&stream))&&stream;
+        if(!thumbnail){
+            if(preview&&item.size>photoLimit)throw S(L"Photo too large for preview");
+            stream.Reset();
+            check(s->resources->GetStream(id.c_str(),WPD_RESOURCE_DEFAULT,STGM_READ,&hint,&stream),L"Cannot read device file");
+        }
+        auto limit=thumbnail?thumbnailLimit:item.size;
         DWORD block=hint?std::min<DWORD>(hint,4u<<20):256u<<10;
         s->buffer.resize(block);
         uint64_t total=0;
@@ -225,16 +232,18 @@ Reader wpdReader(const Device& d,fc::Control& c){
             ULONG n=0;
             auto hr=stream->Read(s->buffer.data(),block,&n);
             check(hr,L"Device read failed");
-            if(n>block||n>item.size-total)throw S(L"Unexpected device stream length");
+            if(n>block||n>limit-total)throw S(L"Unexpected device stream length");
             if(n)sink({s->buffer.data(),n});
             total+=n;
             if(!n||hr==S_FALSE)break;
         }
-        if(total!=item.size)throw S(L"Incomplete device transfer");
+        if(!thumbnail&&total!=item.size)throw S(L"Incomplete device transfer");
         stream.Reset();
         if(!matches())throw S(L"Device file changed during import");
     };
 }
+Reader wpdReader(const Device& d,fc::Control& c){return deviceReader(d,c,false);}
+Reader wpdPreviewReader(const Device& d,fc::Control& c){return deviceReader(d,c,true);}
 }
 #ifdef FLASHCOPY_WPD_TEST
 #include <iostream>

@@ -14,6 +14,7 @@ using Progress=std::function<void(const fc::Stats&)>;
 std::vector<Device> devices();
 void scanWpd(const Device&,fc::Control&,Emit,Log);
 Reader wpdReader(const Device&,fc::Control&);
+Reader wpdPreviewReader(const Device&,fc::Control&);
 void scanFolder(const S&,fc::Control&,Emit,Log);
 bool safeDestination(const S& sourceFolder,const S& existingDestination);
 Reader folderReader(fc::Control&);
