@@ -4,8 +4,8 @@ Run `./benchmarks/compare.ps1` in PowerShell after the Release build. The script
 
 | Command profile | Trial 1 ms | Trial 2 ms | Trial 3 ms | Trial 4 ms | Median ms |
 |---|---:|---:|---:|---:|---:|
-| FlashCopy CLI --workers 4 --size-only | 327.67 | 217.95 | 213.86 | 235.18 | 226.57 |
-| Windows Robocopy /MT:4 /E /R:0 /W:0 | 98.66 | 95.75 | 98.42 | 92.82 | 97.09 |
+| FlashCopy CLI --workers 4 --size-only | 259.05 | 201.08 | 171.19 | 186.62 | 193.85 |
+| Windows Robocopy /MT:4 /E /R:0 /W:0 | 83.48 | 87.22 | 83.38 | 91.53 | 85.35 |
 
 Robocopy finished faster on this machine. Both tools passed SHA-256 comparisons of every output file outside the timed region. FlashCopy's default full verification was disabled for this comparison. FlashCopy stages each output under a temporary name before publishing it.
 

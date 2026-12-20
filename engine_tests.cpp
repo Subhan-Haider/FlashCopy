@@ -1,4 +1,6 @@
 #include "engine.h"
+#include <windows.h>
+#include <future>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -48,8 +50,38 @@ int main(){
     j.mode=fc::Mode::Copy;
     j.sha256=true;
     expect(run().copied==40);
+    auto single=root/"single.bin",second=root/"second";
+    fs::create_directory(second);
+    std::ofstream(single,std::ios::binary);
+    fc::Job more{{single.native()},{dst.native(),second.native()}};
+    more.sha256=true;
+    control.pause=true;
+    auto paused=std::async(std::launch::async,[&]{return fc::run(more,control);});
+    auto waiting=paused.wait_for(std::chrono::milliseconds(90));
+    control.pause=false;
+    expect(waiting==std::future_status::timeout&&paused.get().copied==2);
+    expect(fs::file_size(second/single.filename())==0);
+    more.conflict=fc::Conflict::Replace;
+    HANDLE lock=CreateFileW(single.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,0,nullptr);
+    expect(lock!=INVALID_HANDLE_VALUE);
+    auto blocked=fc::run(more,control);
+    CloseHandle(lock);
+    expect(blocked.errors&&!blocked.copied);
+    more.destinations.resize(1);
+    bool changed=false;
+    auto stale=fc::run(more,control,[&](auto& s){
+        if(!s.scanning&&!changed){changed=true;std::ofstream(single)<<"changed";}
+    });
+    expect(stale.errors==1&&fs::file_size(dst/single.filename())==0);
+    auto stream=fs::path(single.native()+L":example");
+    if(std::ofstream(stream)<<"extra"){
+        more.mode=fc::Mode::Move;
+        auto refused=fc::run(more,control);
+        expect(refused.errors==1&&fs::exists(single)&&fs::file_size(dst/single.filename())==0);
+    }
     fs::remove_all(root);
     std::cout<<"Engine tests passed\n";
 }
+
 
 

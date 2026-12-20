@@ -13,6 +13,7 @@
 #include <algorithm>
 #include "engine.h"
 #include "storage.h"
+#include "profiles.h"
 using namespace std;
 using S=wstring;
 namespace fs=filesystem;
@@ -22,7 +23,7 @@ namespace {
 HWND window,fields[100]{};
 HFONT normal,bold,title,icon;
 int dpi=96,page=1,width,height;
-enum {Transfer=1,Queue,Drives,Bench,History,Source=10,Dest,Files,Folder,Browse,Mode,Conflict,Workers,Verify,Start,Preview,Pause,Cancel,Refresh,TestDir,Choose,Size,Test,Report,Details,Records,Clear,Find,Search,Theme};
+enum {Transfer=1,Queue,Drives,Bench,History,Source=10,Dest,Files,Folder,Browse,Mode,Conflict,Workers,Verify,Start,Preview,Pause,Cancel,Refresh,TestDir,Choose,Size,Test,Report,Details,Records,Clear,Find,Search,Theme,SaveForm,LoadForm};
 const wchar_t* names[]={L"",L"File transfer",L"Activity",L"Drives",L"Benchmark",L"History"};
 const wchar_t* glyph[]={L"",L"\uE8AB",L"\uE9D9",L"\uEDA2",L"\uE945",L"\uE81C"};
 COLORREF bg,side,ink,dim,line,accent,selected;
@@ -82,6 +83,7 @@ void layout(){
    pos(Mode+i,x+i*(w+16)/2,411,(w-16)/2,180);
    pos(Workers+i,x+i*(w+16)/2,488,(w-16)/2,180);
   }
+  pos(LoadForm,x+w-252,30,118,36);pos(SaveForm,x+w-126,30,126,36);
   pos(Start,x+w-165,h-82,165,46);pos(Preview,x+w-295,h-82,116,46);
  }else if(page==Queue){
   pos(Details,x,391,w,h-499);pos(Pause,x+w-244,h-80,112,42);pos(Cancel,x+w-120,h-80,120,42);
@@ -345,6 +347,29 @@ void action(int i){
   if(indexOf(Mode)&&indexOf(Verify)==1)SendMessage(fields[Verify],CB_SETCURSEL,0,0);
   repaint();break;
  }
+ case SaveForm:case LoadForm:{
+  wchar_t path[32768]{};
+  OPENFILENAME of{sizeof(of)};
+  of.hwndOwner=window;of.lpstrFile=path;of.nMaxFile=32768;
+  of.lpstrFilter=L"FlashCopy profiles\0*.fcp\0";of.lpstrDefExt=L"fcp";
+  of.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT;
+  profiles::Form form;
+  if(i==SaveForm){
+   if(!GetSaveFileName(&of))break;
+   if(fs::path(path).extension()!=L".fcp"){warn(L"Save with a .fcp extension.");break;}
+   for(int k=0;k<4;k++)form.options[k]=indexOf(Mode+k);
+   form.source=get(Source);form.destination=get(Dest);
+   if(!profiles::save(path,form))warn(L"Could not save profile.");
+  }else{
+   of.Flags|=OFN_FILEMUSTEXIST;
+   if(!GetOpenFileName(&of))break;
+   if(!profiles::load(path,form)){warn(L"Invalid or unreadable profile.");break;}
+   for(int k=0;k<4;k++)SendMessage(fields[Mode+k],CB_SETCURSEL,form.options[k],0);
+   EnableWindow(fields[Conflict],form.options[0]!=2);
+   set(Source,form.source);set(Dest,form.destination);repaint();
+  }
+  break;
+ }
  case Start:case Preview:submit(i==Preview);break;
  case Refresh:launch(2);break;
  case Test:
@@ -376,6 +401,7 @@ void init(){
  combo(Conflict,{L"Skip",L"Keep both",L"Replace"});
  combo(Workers,{L"Automatic",L"1",L"2",L"4",L"8",L"16"});
  combo(Verify,{L"Compare every byte",L"Size only",L"Compare bytes + SHA-256"});
+ button(LoadForm,L"Open profile");button(SaveForm,L"Save profile");
  button(Start,L"Start transfer");button(Preview,L"Preview");button(Pause,L"Pause");button(Cancel,L"Cancel active");
  button(Clear,L"Clear waiting");button(Refresh,L"Refresh");button(Choose,L"Choose folder");
  combo(Size,{L"64 MiB",L"256 MiB",L"1 GiB"});button(Test,L"Run benchmark");button(Search,L"Search");
@@ -443,5 +469,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
  if(bar)bar->Release();
  CoUninitialize();return 0;
 }
+
 
 

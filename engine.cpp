@@ -84,7 +84,7 @@ bool under(const P&a,const P&b){
     if(y.back()!=L'\\')y+=L'\\';
     return x.size()>=y.size() && CompareStringOrdinal(x.data(),int(y.size()),y.data(),int(y.size()),TRUE)==CSTR_EQUAL;
 }
-struct Item {P src,dst; uint64_t size;};
+struct Item {P src,dst; uint64_t size; fs::file_time_type modified;};
 void noStreams(const P&p,HANDLE file){
     DWORD flags{};
     check(GetVolumeInformationByHandleW(file,nullptr,0,nullptr,nullptr,&flags,nullptr,0));
@@ -151,7 +151,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                 if(!a)throw S(L"Missing source: ")+p.native();
                 if(a&FILE_ATTRIBUTE_DIRECTORY){dirs.push_back(target);return;}
                 auto size=fs::file_size(p);
-                work.push_back({p,target,size});
+                work.push_back({p,target,size,fs::last_write_time(p)});
                 st.total+=size;
                 if((++st.files%128)==1){st.current=p.native();report();}
             };
@@ -176,14 +176,14 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
             while(true){
                 size_t i=index++;
                 if(i>=work.size()||c.cancel)return;
-                auto&[src,dst,size]=work[i];
+                auto&[src,dst,size,modified]=work[i];
                 try{
                     gate();
                     safe(src);safe(dst);
                     bool replace=j.conflict==Conflict::Replace;
                     DWORD a=attrs(dst);
                     if(a&FILE_ATTRIBUTE_DIRECTORY)throw S(L"Destination is a directory");
-                    if(a&&j.mode==Mode::Update&&fs::last_write_time(dst)<fs::last_write_time(src)){
+                    if(a&&j.mode==Mode::Update&&fs::last_write_time(dst)<modified){
                         replace=j.conflict!=Conflict::Rename;
                     }else if(a&&(j.mode==Mode::Update||j.conflict==Conflict::Skip)){
                         std::lock_guard lock(mutex);
@@ -206,6 +206,10 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                     check(GetFileInformationByHandle(in.h,&meta));
                     if(meta.dwFileAttributes&(FILE_ATTRIBUTE_ENCRYPTED|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE))throw S(L"Unsupported source attributes");
                     if((uint64_t(meta.nFileSizeHigh)<<32|meta.nFileSizeLow)!=size)throw S(L"Source size changed");
+                    if(fs::last_write_time(src)!=modified)throw S(L"Source changed after scan");
+                    ULARGE_INTEGER available{};
+                    check(GetDiskFreeSpaceExW(dst.parent_path().c_str(),&available,nullptr,nullptr));
+                    if(available.QuadPart<size)throw S(L"Insufficient space for staged file");
                     noStreams(src,in.h);
                     if(a&&replace){
                         File existing(CreateFileW(dst.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
@@ -246,6 +250,8 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                         if(uint64_t(actual.QuadPart)!=size)throw S(L"Destination size mismatch");
                         check(SetFileTime(out.h,&meta.ftCreationTime,nullptr,&meta.ftLastWriteTime));
                         gate();safe(dst);
+                        if(a&&replace&&j.mode==Mode::Update&&fs::last_write_time(dst)>=modified)
+                            throw S(L"Target changed during update");
                         publish(out.h,dst,replace&&a);
                     }catch(...){out.discard();throw;}
                     if(move){gate();in.discard();}

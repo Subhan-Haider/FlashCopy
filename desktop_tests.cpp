@@ -19,6 +19,10 @@ int main(){
  auto input=root/L"input sample.txt",dst=root/L"target";
  fs::create_directory(dst);
  ofstream(input)<<"test";
+ profiles::Form original{{2,2,4,2},input.native(),dst.native()},loaded;
+ require(profiles::save(root/"test.fcp",original));
+ require(profiles::load(root/"test.fcp",loaded)&&loaded.source==input.native()&&loaded.options==original.options);
+ require(!profiles::load(input,loaded));
  set(Source,input.native());set(Dest,dst.native());
  auto click=[](int i){SendMessage(fields[i],BM_CLICK,0,0);};
  click(Preview);waitUntilIdle();
@@ -37,3 +41,4 @@ int main(){
  fs::remove_all(root);CoUninitialize();
  cout<<"Desktop checks passed\n";
 }
+
