@@ -76,6 +76,17 @@ int main(){
     auto stream=fs::path(single.native()+L":example");
     if(std::ofstream(stream)<<"extra"){
         more.mode=fc::Mode::Move;
+        auto zone=fs::path(single.native()+L":Zone.Identifier");
+        std::ofstream(zone,std::ios::binary)<<"[ZoneTransfer]\r\nZoneId=3\r\n";
+        fc::Job ads{{single.native()},{second.native()}};
+        ads.conflict=fc::Conflict::Replace;ads.sha256=true;
+        auto preserved=fc::run(ads,control,{},[](auto& t){std::wcerr<<t<<std::endl;});
+        expect(preserved.copied==1&&preserved.errors==0);
+        for(auto suffix:{L":Zone.Identifier",L":example"}){
+            std::ifstream a(fs::path(single.native()+suffix),std::ios::binary),b(fs::path((second/single.filename()).native()+suffix),std::ios::binary);
+            expect(a&&b);
+            expect(std::string(std::istreambuf_iterator<char>(a),{})==std::string(std::istreambuf_iterator<char>(b),{}));
+        }
         auto refused=fc::run(more,control);
         expect(refused.errors==1&&fs::exists(single)&&fs::file_size(dst/single.filename())==0);
     }
@@ -86,6 +97,26 @@ int main(){
     auto result2=fc::run(fanout,control);
     expect(result2.errors==0&&result2.files==82&&result2.copied==42);
     for(auto& to:{dst,second})expect(fs::file_size(to/"src"/"nested"/"level"/"item.txt")==7);
+    fanout.extensions=L"*.TXT; .mov";
+    fanout.minBytes=7;
+    fanout.maxBytes=8;
+    fanout.profile=6;
+    auto filtered=fc::run(fanout,control);
+    expect(filtered.files==2&&filtered.skipped==2&&filtered.filtered==40&&filtered.workers>0);
+    auto large=root/"large.bin";
+    {
+        std::ofstream output(large,std::ios::binary);
+        for(int k=0;k<6;k++)output.write(data.data(),data.size());
+    }
+    fc::Job transfer{{large.native()},{dst.native()}};
+    transfer.profile=5;transfer.bufferKiB=1024;
+    auto piped=fc::run(transfer,control);
+    expect(piped.copied==1&&piped.written==18000000&&piped.verifyNs>0);
+    transfer.destinations={second.native()};
+    transfer.limitMiB=128;
+    auto begin=std::chrono::steady_clock::now();
+    auto paced=fc::run(transfer,control);
+    expect(paced.copied==1&&std::chrono::steady_clock::now()-begin>std::chrono::milliseconds(110));
     fs::remove_all(root);
     std::cout<<"Engine tests passed\n";
 }

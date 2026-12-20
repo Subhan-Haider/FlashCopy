@@ -11,7 +11,9 @@ struct Import {
  mobile::Layout layout{};
  bool incremental=true;
 };
+bool queueHeld=false;
 struct Work {
+ unsigned after=0;uint64_t due=0;bool held=false;
  fc::Job job;
  shared_ptr<Import> source;
  Work(fc::Job j):job(move(j)){}
@@ -266,7 +268,7 @@ void startImport(bool selectedOnly){
  if(p->items.empty()){warn(L"No matching files. Check the category or selection.");return;}
  uint64_t bytes=0;for(auto& item:p->items)bytes+=item.size;
  if(!yes(L"Back up "+to_wstring(p->items.size())+L" accessible files ("+readable(bytes)+L")?\n\nFrom  "+p->device.name+L"\nTo  "+dest+L"\n\n"+get(Organize)+L"  /  "+get(Policy)+L"\nOriginals will remain on the source."))return;
- if(running){pending.emplace_back(p);controls();navigate(Queue);}else launch(6,{},p);
+ if(running||queueHeld||!pending.empty()){pending.emplace_back(p);controls();navigate(Jobs);}else launch(6,{},p);
 }
 void mobileAction(int i){
  switch(i){

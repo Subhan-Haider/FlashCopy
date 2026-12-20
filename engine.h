@@ -15,14 +15,21 @@ struct Job {
     unsigned workers=0;
     bool preview=false;
     bool sha256=false;
+    unsigned profile=0,limitMiB=0,bufferKiB=0;
+    uint64_t minBytes=0,maxBytes=0;
+    std::wstring extensions;
+    bool resume=false;
 };
 struct Control { std::atomic_bool pause{},cancel{}; };
 struct Stats {
     uint64_t written=0,total=0,done=0,files=0,copied=0,skipped=0,errors=0;
+    uint64_t readNs=0,writeNs=0,verifyNs=0;
     std::wstring current;
     bool scanning=true;
+    unsigned workers=0;
+    std::wstring strategy;
+    uint64_t filtered=0;
 };
 Stats run(const Job&,Control&,std::function<void(const Stats&)> progress={},std::function<void(const std::wstring&)> log={});
 }
-
 
