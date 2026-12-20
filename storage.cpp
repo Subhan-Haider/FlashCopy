@@ -89,7 +89,7 @@ std::wstring diskReport(std::vector<DriveRow>* rows) {
     if (!mask) return L"Cannot list drives. Windows error " + std::to_wstring(GetLastError());
     for (int i = 0; i < 26; ++i) {
         if (!(mask & (1u << i))) continue;
-        wchar_t root[] = L"C:\\";
+        wchar_t root[] = L"A:\\";
         root[0] += i;
         UINT kind = GetDriveTypeW(root);
         if (kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE) continue;

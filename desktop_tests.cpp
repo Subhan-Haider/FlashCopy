@@ -50,6 +50,10 @@ int main(){
  click(Drives);waitUntilIdle();require(!get(Report).empty());
  require(!drives.empty()&&SendMessage(fields[DriveList],LB_GETCOUNT,0,0)==int(drives.size()));
  require(GetWindowLong(fields[DriveList],GWL_STYLE)&WS_VISIBLE);
+ auto testDrive=root.root_path().native();
+ auto driveType=GetDriveTypeW(testDrive.c_str());
+ if(driveType==DRIVE_FIXED||driveType==DRIVE_REMOVABLE)
+  require(any_of(drives.begin(),drives.end(),[&](const DriveRow& row){return _wcsicmp(row.root.c_str(),testDrive.c_str())==0;}));
  for(const auto& row:drives)require(!row.capacity.empty()&&row.usedPercent>=-1&&row.usedPercent<=100);
  click(Refresh);waitUntilIdle();
  require(SendMessage(fields[DriveList],LB_GETCOUNT,0,0)==int(drives.size()));
