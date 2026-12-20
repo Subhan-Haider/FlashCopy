@@ -24,3 +24,7 @@ The initial build supports one-way update, saved forms, interactive transfers, m
 Not implemented in this build are block cloning, boot migration, VSS snapshots, partition editing, full metadata preservation, persistent recovery, failed-only retries, scheduled or bidirectional sync, mirroring, filters, IOCP, hardware-adaptive tuning, random I/O benchmarks, tray integration, signed updates and ARM64 packaging. No raw disk writes are exposed. Separate engineering and independent disposable-disk validation are required before adding migration.
 
 Before a stable release, retest at scale on NTFS, exFAT, ReFS, USB and network shares. Inject disconnects, full disks, process termination, permission failures, corrupted reads and concurrent path substitutions. Exercise long paths, screen readers, keyboard navigation, scaling, Explorer commands, MSI upgrade and removal in clean VMs. Compare sustained throughput and memory under equivalent verification settings. Current fixtures only cover a subset.
+
+## License
+
+FlashCopy is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
