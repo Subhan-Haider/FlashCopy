@@ -80,7 +80,8 @@ struct ErrorMode {
 };
 }
 
-std::wstring diskReport() {
+std::wstring diskReport(std::vector<DriveRow>* rows) {
+    if (rows) rows->clear();
     ErrorMode mode;
     std::wostringstream out;
     out << std::fixed << std::setprecision(2);
@@ -92,17 +93,30 @@ std::wstring diskReport() {
         root[0] += i;
         UINT kind = GetDriveTypeW(root);
         if (kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE) continue;
-        out << root << (kind == DRIVE_FIXED ? L"    Fixed" : L"    Removable");
+        DriveRow row;
+        row.root = root;
+        row.type = kind == DRIVE_FIXED ? L"Fixed" : L"Removable";
         wchar_t fs[64]{};
         if (GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, fs, 64))
-            out << L"  |  " << fs;
+            row.type += std::wstring(L"  ·  ") + fs;
         ULARGE_INTEGER available{}, total{};
         if (GetDiskFreeSpaceExW(root, &available, &total, nullptr)) {
             constexpr double gib = 1073741824.0;
-            out << L"  |  " << available.QuadPart/gib << L" GiB available of "
-                << total.QuadPart/gib << L" GiB\r\n";
-            details(out, root[0]);
-        } else out << L"  |  Capacity unavailable (error " << GetLastError() << L")";
+            std::wostringstream capacity, hardware;
+            capacity << std::fixed << std::setprecision(2) << available.QuadPart/gib
+                     << L" GiB available of " << total.QuadPart/gib << L" GiB";
+            row.capacity = capacity.str();
+            if (total.QuadPart && available.QuadPart <= total.QuadPart)
+                row.usedPercent = int(100.5 - 100.0 * available.QuadPart / total.QuadPart);
+            details(hardware, root[0]);
+            row.hardware = hardware.str();
+        } else {
+            auto error = GetLastError();
+            row.capacity = L"Capacity unavailable (error " + std::to_wstring(error) + L")";
+        }
+        out << row.root << L"    " << row.type << L"  |  " << row.capacity;
+        if (!row.hardware.empty()) out << L"\r\n" << row.hardware;
+        if (rows) rows->push_back(row);
         out << L"\r\n\r\n";
     }
     out << L"Local drive letters only. Temperature is a sensor reading, not a health test.";

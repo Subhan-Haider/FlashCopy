@@ -117,6 +117,25 @@ int main(){
     auto begin=std::chrono::steady_clock::now();
     auto paced=fc::run(transfer,control);
     expect(paced.copied==1&&std::chrono::steady_clock::now()-begin>std::chrono::milliseconds(110));
+    transfer.limitMiB=0;
+    auto third=root/"third";fs::create_directory(third);
+    transfer.destinations={third.native()};transfer.resume=true;
+    auto interruptedLarge=fc::run(transfer,control,[&](auto& s){if(s.written>=2097152)control.cancel=true;});
+    expect(control.cancel&&!fs::exists(third/"large.bin")&&interruptedLarge.written>0&&interruptedLarge.written<18000000);
+    control.cancel=false;
+    auto resumed=fc::run(transfer,control);
+    expect(resumed.resumed==interruptedLarge.written&&resumed.written+resumed.resumed==18000000&&resumed.verified==1&&resumed.finalBytes==18000000);
+    expect(std::distance(fs::directory_iterator(third),fs::directory_iterator{})==1);
+    auto diff=root/"diff";
+    std::ofstream(diff)<<"aaa";
+    std::ofstream(third/"diff")<<"bbb";
+    fc::Job content{{diff.native()},{third.native()}};
+    content.conflict=fc::Conflict::Different;
+    expect(fc::run(content,control).copied==1);
+    expect(fc::run(content,control).skipped==1);
+    std::ofstream(diff)<<"ccc";
+    content.conflict=fc::Conflict::Incremental;
+    expect(fc::run(content,control).copied==1&&fs::exists(third/"diff (2)"));
     fs::remove_all(root);
     std::cout<<"Engine tests passed\n";
 }

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cwchar>
 #include <sstream>
+#include <set>
 #include <optional>
 #include <winioctl.h>
 #include "pipeline.h"
@@ -206,6 +207,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
             for(auto&q:dests)if(under(p,q)||under(q,p))throw S(L"Overlapping destinations");
             dests.push_back(p);
         }
+        if(j.mode!=Mode::Copy&&j.conflict>Conflict::Replace)throw S(L"Content comparison rules require Copy");
         if(j.maxBytes&&j.minBytes>j.maxBytes)throw S(L"Invalid size range");
         S tokens=j.extensions;
         for(auto& ch:tokens)if(ch==L','||ch==L';')ch=L' ';
@@ -217,6 +219,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
             extensions.push_back(token);
         }
         if(!tokens.empty()&&extensions.empty())throw S(L"Missing extension");
+        std::set<Job::Pair> retry(j.retryOnly.begin(),j.retryOnly.end());
         std::vector<P> roots,dirs;
         for(auto&s:sources)for(auto&d:dests){
             P root=d/s.filename();
@@ -256,6 +259,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                     auto target=d/relative;
                     if(a&FILE_ATTRIBUTE_DIRECTORY){dirs.push_back(std::move(target));continue;}
 
+                    if(!j.retryOnly.empty()&&!retry.erase({p.native(),target.native()}))continue;
                     work.push_back({p,std::move(target),size,data.ftLastWriteTime,id,serial});
                     st.total+=size;
                     if((++st.files%128)==1){st.current=p.native();report();}
@@ -281,6 +285,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                 if(GetLastError()!=ERROR_NO_MORE_FILES)check(FALSE);
             }
         }
+        if(!retry.empty())throw S(L"Some retry paths changed or disappeared. Review the source again.");
         for(auto&dir:dirs){
             gate(); safe(dir);
             if(j.preview){
@@ -333,6 +338,8 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
             }
         };
         std::atomic_size_t index{};
+        std::atomic_uint busy{};
+        struct Busy {std::atomic_uint& count;~Busy(){--count;}};
         auto worker=[&]{
             if(j.profile==3)SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
             pipeline::Buffers buffers;
@@ -341,19 +348,54 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                 size_t i=index++;
                 if(i>=work.size()||c.cancel)return;
                 auto&[src,dst,size,modified,id,serial]=work[i];
+                Busy scope{busy};++busy;
+                auto originalTarget=dst;
                 try{
                     gate();
                     safe(src);safe(dst.parent_path());
-                    bool replace=j.conflict==Conflict::Replace;
+                    bool replace=j.conflict==Conflict::Replace||j.conflict==Conflict::Different;
                     DWORD a=attrs(dst);
                     if(a&FILE_ATTRIBUTE_DIRECTORY)throw S(L"Destination is a directory");
+                    if(a&&j.mode==Mode::Copy&&(j.conflict==Conflict::Different||j.conflict==Conflict::Incremental)){
+                        auto equal=[&]{
+                            if(fs::file_size(dst)!=size)return false;
+                            File from(CreateFileW(src.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+                            File to(CreateFileW(dst.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+                            auto named=streams::list(src,from.h);
+                            if(named!=streams::list(dst,to.h))return false;
+                            auto compare=[&](HANDLE a,HANDLE b,uint64_t bytes){
+                                DWORD block=bytes>262144?1048576:65536;
+                                if(buf.size()<block)buf.resize(block);
+                                if(ref.size()<block)ref.resize(block);
+                                LARGE_INTEGER l{},r{};
+                                check(GetFileSizeEx(a,&l));check(GetFileSizeEx(b,&r));
+                                if(uint64_t(l.QuadPart)!=bytes||l.QuadPart!=r.QuadPart)return false;
+                                while(bytes){
+                                    gate();DWORD n=DWORD(std::min<uint64_t>(block,bytes)),x=0,y=0;
+                                    check(ReadFile(a,buf.data(),n,&x,nullptr));check(ReadFile(b,ref.data(),n,&y,nullptr));
+                                    if(x!=n||y!=n)throw S(L"Incomplete comparison");
+                                    if(memcmp(buf.data(),ref.data(),n))return false;
+                                    bytes-=n;
+                                }
+                                return true;
+                            };
+                            if(!compare(from.h,to.h,size))return false;
+                            for(auto& [suffix,bytes]:named){
+                                File l(CreateFileW((src.native()+suffix).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+                                File r(CreateFileW((dst.native()+suffix).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+                                if(!compare(l.h,r.h,bytes))return false;
+                            }
+                            return true;
+                        };
+                        if(equal()){std::lock_guard lock(mutex);st.skipped++;st.done+=size;report();continue;}
+                    }
                     if(a&&j.mode==Mode::Update&&compareModified(dst,modified)<0){
                         replace=j.conflict!=Conflict::Rename;
                     }else if(a&&(j.mode==Mode::Update||j.conflict==Conflict::Skip)){
                         std::lock_guard lock(mutex);
                         st.skipped++;st.done+=size;report();continue;
                     }
-                    if(a&&j.conflict==Conflict::Rename){
+                    if(a&&(j.conflict==Conflict::Rename||j.conflict==Conflict::Incremental)){
                         P base=dst;
                         for(unsigned n=2;attrs(dst);++n){
                             gate();
@@ -400,7 +442,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                     uint64_t offset=recover?stage->offset:0;
                     if(offset>size)throw S(L"Invalid recovery offset");
                     if(recover&&available.QuadPart<size-offset)throw S(L"Insufficient space for remaining transfer");
-                    if(offset){std::lock_guard lock(mutex);st.done+=offset;st.current=src.native();report();}
+                    if(offset){std::lock_guard lock(mutex);st.resumed+=offset;st.done+=offset;st.current=src.native();report();}
                     try{
                         DWORD capacity=size>256*1024 ? blockKiB*1024u : 64*1024u;
                         if(j.limitMiB)capacity=std::min<DWORD>(capacity,256*1024);
@@ -408,8 +450,8 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                             [&](DWORD n,uint64_t readNs,uint64_t writeNs){
                                 {
                                     std::lock_guard lock(mutex);
-                                    st.readNs+=readNs;st.writeNs+=writeNs;
-                                    st.written+=n;st.done+=n;st.current=src.native();report();
+                                    st.readNs+=readNs;st.writeNs+=writeNs;st.readBytes+=n;
+                                    st.active=busy.load();st.written+=n;st.done+=n;st.current=src.native();report();
                                 }
                                 throttle(n);
                             });
@@ -466,11 +508,12 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                         gate();in.discard();
                     }
                     std::lock_guard lock(mutex);
-                    st.copied++;report();
+                    st.active=busy.load();st.copied++;st.finalBytes+=size;if(j.verify||move||hash||recover)++st.verified;report();
                 }catch(const Stop&){return;}
                 catch(...){
                     std::lock_guard lock(mutex);
                     st.errors++;
+                    if(j.onFailure)j.onFailure({src.native(),originalTarget.native()});
                     if(log)log(src.native()+L" -> "+dst.native()+L": "+reason());
                     report();
                 }
@@ -481,7 +524,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
         for(unsigned n=0;n<std::min<size_t>(work.size(),std::min(count,16u));n++)pool.emplace_back(worker);
     }catch(const Stop&){}
     catch(...){st.errors++;if(log)log(reason());}
-    st.scanning=false;report();
+    st.active=0;st.scanning=false;report();
     return st;
 }
 }

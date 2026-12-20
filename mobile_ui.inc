@@ -36,19 +36,27 @@ void drawVolume(DRAWITEMSTRUCT& d){
  if(d.itemID>=endpoints.size())return;
  auto& ep=endpoints[d.itemID];auto dc=d.hDC;
  auto saved=SaveDC(dc);SetViewportOrgEx(dc,0,d.rcItem.top,nullptr);
- int w=MulDiv(d.rcItem.right,96,dpi);
+ int w=MulDiv(d.rcItem.right,96,dpi),h=MulDiv(d.rcItem.bottom-d.rcItem.top,96,dpi);
  bool chosen=d.itemState&ODS_SELECTED;
- box(dc,0,0,w,51,chosen?selected:bg);
- label(dc,15,0,28,50,ep.device?L"\uE88E":L"\uEDA2",icon,accent);
- label(dc,54,0,156,50,ep.name,bold,ink);
- label(dc,214,0,w-222,50,ep.detail,normal,dim);
- if(ep.fraction>=0&&w>610){
-  int len=w-513;
-  box(dc,486,23,len,5,line,5);
-  if(ep.fraction>0)box(dc,486,23,max(1,int(ep.fraction*len)),5,accent,5);
+ box(dc,0,0,w,h,chosen?selected:bg);
+ int mid=w*36/100,bar=w*72/100;
+ box(dc,11,(h-34)/2,34,34,chosen?bg:ep.device?selected:side,13);
+ label(dc,11,0,34,h,ep.device?L"\uE88E":L"\uEDA2",icon,ep.device?accent:dim,true);
+ label(dc,58,0,mid-64,h,ep.name,bold,ink);
+ label(dc,mid,0,bar-mid-8,h,ep.detail,navFont,dim);
+ if(ep.fraction>=0){
+  int len=w-bar-63;
+  box(dc,bar,h/2-3,len,6,line,6);
+  if(ep.fraction>0)box(dc,bar,h/2-3,max(1,int(ep.fraction*len)),6,ep.fraction>.9?RGB(219,126,44):accent,6);
+  label(dc,w-51,0,48,h,to_wstring(int(ep.fraction*100+.5))+L"%",bold,ink,true);
+ }else if(ep.device){
+  box(dc,bar,h/2-12,84,24,chosen?bg:selected,22);
+  label(dc,bar,0,84,h,L"Portable",smallFont,accent,true);
+ }else{
+  label(dc,bar,0,w-bar-8,h,L"Unavailable",smallFont,dim);
  }
- box(dc,0,50,w,1,line);
- if(d.itemState&ODS_FOCUS){RECT r{0,0,d.rcItem.right,d.rcItem.bottom-d.rcItem.top};DrawFocusRect(dc,&r);}
+ box(dc,0,h-1,w,1,line);
+ if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT)){RECT r{0,0,d.rcItem.right,d.rcItem.bottom-d.rcItem.top};DrawFocusRect(dc,&r);}
  RestoreDC(dc,saved);
 }
 bool detecting=false,rediscover=false;
@@ -75,7 +83,7 @@ void discover(){
   try{
    if(SUCCEEDED(hr))found=mobile::devices();else errorDiscovery=L"Windows device service unavailable.";
   }catch(const S& err){errorDiscovery=err;}catch(...){errorDiscovery=L"Device enumeration failed. Check the Windows portable device driver.";}
-  for(size_t i=0;i<found.size();i++)scanned.push_back({found[i].name,L"Portable    •    "+found[i].details,L"",int(i+1)});
+  for(size_t i=0;i<found.size();i++)scanned.push_back({found[i].name,found[i].details,L"",int(i+1)});
   SetThreadErrorMode(SEM_FAILCRITICALERRORS,nullptr);
   DWORD drives=GetLogicalDrives();
   for(int n=0;n<26;n++)if(drives&(1u<<n)){
@@ -84,6 +92,8 @@ void discover(){
    if(kind!=DRIVE_FIXED&&kind!=DRIVE_REMOVABLE&&kind!=DRIVE_REMOTE)continue;
    Endpoint row{root,kind==DRIVE_REMOTE?L"Network drive":L"Capacity unavailable",root};
    if(kind!=DRIVE_REMOTE){
+    wchar_t volumeName[256]{};GetVolumeInformation(root.c_str(),volumeName,256,nullptr,nullptr,nullptr,nullptr,0);
+    row.name=(volumeName[0]?S(volumeName):kind==DRIVE_REMOVABLE?S(L"USB drive"):S(L"Local disk"))+L"  ("+root.substr(0,2)+L")";
     ULARGE_INTEGER avail{},total{};
     if(GetDiskFreeSpaceEx(root.c_str(),&avail,&total,nullptr)&&total.QuadPart){
      row.detail=readable(avail.QuadPart)+L" free of "+readable(total.QuadPart);
@@ -113,7 +123,7 @@ void discovered(){
  auto list=fields[VolumeList];SendMessage(list,LB_RESETCONTENT,0,0);
  endpoints=move(scanned);
  for(auto& row:endpoints)SendMessage(list,LB_ADDSTRING,0,(LPARAM)row.name.c_str());
- volumeSelection();EnableWindow(fields[Discover],TRUE);
+ volumeSelection();EnableWindow(fields[Discover],TRUE);if(page==Home)layout();
  if(!running&&!catalog)set(PhoneInfo,sel?connected[sel-1].details+L"\r\nSelect Scan to read accessible files.":L"Select Browse folder for a mounted card or exported phone files.\r\n"+errorDiscovery);
  if(rediscover){rediscover=false;discover();}
  repaint();
@@ -121,10 +131,12 @@ void discovered(){
 bool matches(const mobile::Item& f){
  return !indexOf(Group)||mobile::category(f)==get(Group);
 }
+bool reviewNeedsScan(){return !catalog;}
+bool hasMediaRows(){return !visible.empty();}
 void filterItems(){
  auto view=fields[MediaList];
  ListView_SetItemCount(view,0);visible.clear();
- if(!catalog){repaint();return;}
+ if(!catalog){layout();return;}
  auto& rows=catalog->items;S group=indexOf(Group)?get(Group):L"";
  S query=get(Query);int mode=indexOf(Large);
  map<uint64_t,int> sizes;
@@ -147,14 +159,14 @@ void filterItems(){
   if(orderColumn==2&&x.filetime!=y.filetime)return x.filetime<y.filetime;
   return x.relative<y.relative;
  });
- ListView_SetItemCount(view,visible.size());repaint();
+ ListView_SetItemCount(view,visible.size());layout();
 }
 LRESULT mediaNotify(NMHDR* hdr){
  if(hdr->code==LVN_GETDISPINFO&&catalog){
   auto& it=((NMLVDISPINFO*)hdr)->item;
   if((it.mask&LVIF_IMAGE)&&size_t(it.iItem)<visible.size()){
    auto& f=catalog->items[visible[it.iItem]];
-   it.iImage=thumbs::active()&&!catalog->folder.empty()&&mobile::category(f)==L"Photos"?thumbs::image(f.id):0;
+   it.iImage=thumbs::active()&&mobile::category(f)==L"Photos"?thumbs::image(f):0;
   }
   if((it.mask&LVIF_TEXT)&&size_t(it.iItem)<visible.size()){
    auto& f=catalog->items[visible[it.iItem]];
@@ -176,10 +188,9 @@ void initMobile(){
  combo(Large,{L"All sizes",L"100 MiB or more",L"1 GiB or more",L"Same size",L"Matched hashes"});
  edit(PhoneInfo,true,true);edit(OutPath);edit(Query);
  fields[VolumeList]=CreateWindow(L"LISTBOX",L"",WS_CHILD|WS_TABSTOP|LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL,0,0,0,0,window,(HMENU)VolumeList,nullptr,nullptr);
- button(UseSource,L"Use as source");button(UseTarget,L"Backup destination");
+ button(UseSource,L"Use as source");button(UseTarget,L"Set destination");
  set(PhoneInfo,L"Use File Transfer mode on Android. Unlock your iPhone and approve Trust if prompted.\r\nMounted cards and exported folders are also supported.");
  button(Discover,L"Refresh");button(Mount,L"Browse folder");button(Scan,L"Scan");button(StopScan,L"Cancel scan");
- button(QuickCopy,L"Transfer files");button(QuickPhone,L"Back up phone");button(QuickBench,L"Test a drive");
  button(OutPick,L"Choose folder");button(Go,L"Start backup");button(ViewItems,L"Browse files");
  button(CheckDuplicates,L"Find duplicates");button(Thumbnails,L"Thumbnails");button(SelectAll,L"Select all");button(ImportSelected,L"Back up selected");button(BackPhone,L"Backup settings");
  button(OpenMobile,L"Open profile");button(SaveMobile,L"Save profile");
@@ -196,22 +207,49 @@ void paintMobile(HDC dc,int x,int w,int h){
  auto lineOf=[&](int y,S t){label(dc,x,y,w,24,t,normal,dim);};
  auto field=[&](int y,int len){box(dc,x,y,len,43,line,10);box(dc,x+1,y+1,len-2,41,bg,10);};
  if(page==Home){
-  lineOf(69,connected.empty()?L"No portable devices detected. Unlock and authorize a phone, or choose a mounted folder.":L"Select a device below to choose a backup source or destination.");
-  label(dc,x,180,w,32,detecting?L"Refreshing devices…":L"Connected storage    /    "+to_wstring(endpoints.size()),bold,ink);
-  box(dc,x,h-134,w,100,side,14);
-  label(dc,x+20,h-119,w-40,28,status+L"    •    "+to_wstring(pending.size())+L" waiting",bold,ink);
-  label(dc,x+20,h-85,w-40,28,fmt(rate)+L" MiB/s    •    "+readable(live.written)+L" written    •    "+to_wstring(live.errors)+L" errors",normal,dim);
+  outline(dc,x,94,w,tableHeight()+90,bg,line,22);
+  label(dc,x+16,101,23,36,L"\uEDA2",icon,accent,true);
+  label(dc,x+47,101,w-350,36,detecting?L"Scanning storage…":L"Connected storage",sectionFont,ink);
+  box(dc,x+1,146,w-2,32,side);
+  box(dc,x+1,177,w-2,1,line);
+  label(dc,x+16,146,w/3,32,L"DEVICE",caption,dim);
+  label(dc,x+w*36/100,146,w/3,32,L"CAPACITY  /  MODEL",caption,dim);
+  label(dc,x+w*72/100,146,w/4,32,L"USAGE  /  TYPE",caption,dim);
+  if((running||!pending.empty()||live.copied||live.errors)&&h>=tableHeight()+231)
+   label(dc,x,tableHeight()+195,w,28,status+L"     •     "+to_wstring(live.copied)+L" copied     •     "+to_wstring(pending.size())+L" waiting",normal,dim);
  }else if(page==Phone){
-  lineOf(69,L"Unlock the device. Allow USB file access or approve Trust on your iPhone.");
-  label(dc,x,98,w,26,L"Portable device or mounted folder",bold,ink);
-  for(int i=0;i<3;i++)label(dc,x+i*(w+10)/3,h-355,(w-20)/3,26,i==0?L"Content":i==1?L"Organization":L"Existing files",bold,ink);
-  label(dc,x,h-278,w,25,L"Backup destination",bold,ink);field(h-244,w-146);
-  lineOf(h-180,L"SHA-256 verified. Keeps both versions when content differs. No originals deleted.");
-  lineOf(h-151,L"Only accessible files are included. Cloud-only originals may be unavailable.");
+  outline(dc,x,94,w,h-468,bg,line,22);
+  label(dc,x+16,101,23,32,L"\uE8EA",icon,accent,true);
+  label(dc,x+47,101,w-60,32,L"Phone or mounted folder",sectionFont,ink);
+  box(dc,x+17,188,w-34,1,line);
+  outline(dc,x,h-360,w,176,bg,line,22);
+  for(int i=0;i<3;i++)label(dc,x+17+i*(w-24)/3,h-353,(w-54)/3,26,i==0?L"Content":i==1?L"Organization":L"Existing files",bold,ink);
+  label(dc,x+17,h-278,w-34,25,L"Backup destination",bold,ink);
+  outline(dc,x+17,h-244,w-180,43,bg,line,14);
+  label(dc,x,h-174,24,47,L"\uE73E",icon,accent,true);
+  label(dc,x+32,h-174,w-32,24,L"SHA-256 verification keeps both versions when files differ. Originals stay in place.",navFont,ink);
+  label(dc,x+32,h-149,w-32,24,L"Only accessible files are included. Cloud-only files may be unavailable.",navFont,dim);
   box(dc,x,h-106,w,1,line);
  }else{
-  lineOf(71,page==Cleanup?L"Review only. Equal sizes do not prove duplication. Synced deletions may affect cloud copies.":L"Search by path, extension or UTC date (YYYY-MM-DD). Click a heading to sort.");
+  label(dc,x,55,w,23,page==Cleanup?L"Equal sizes alone do not prove files are duplicates.":L"Search by path, extension or UTC date (YYYY-MM-DD). Select a column to sort.",navFont,dim);
+  if(page==Cleanup&&!catalog){
+   outline(dc,x,94,w,312,bg,line,22);
+   box(dc,x+w/2-30,141,60,60,selected,30);
+   label(dc,x,141,w,60,glyph[Cleanup],bigGlyph,accent,true);
+   label(dc,x,215,w,34,L"Scan a device or folder",sectionFont,ink,true);
+   label(dc,x,252,w,25,L"Start a scan in Phone backup to review files and find duplicates.",normal,dim,true);
+   return;
+  }
+  if(page==Cleanup)label(dc,x,76,w,19,L"Review only. Synced deletions may affect cloud copies.",smallFont,dim);
+  outline(dc,x,98,w,h-201,bg,line,22);
+  x+=17;w-=34;
   field(109,w-332);
+  label(dc,x+3,109,32,43,L"\uE721",icon,dim,true);
+  box(dc,x,193,w,1,line);
+  if(visible.empty()){
+   label(dc,x,h/2-10,w,34,catalog?L"No matching files":L"No scan results yet",sectionFont,ink,true);
+   label(dc,x,h/2+28,w,26,catalog?L"Try another search or change the filters.":L"Open Phone backup to scan a device or folder.",normal,dim,true);
+  }
   lineOf(162,indexOf(Large)==4&&groups.empty()?L"Run Find duplicates in Storage review first.":catalog?to_wstring(visible.size())+L" shown    •    "+to_wstring(ListView_GetSelectedCount(fields[MediaList]))+L" selected    •    "+catalog->device.name:L"Scan a device or folder in Phone backup first.");
  }
 }
@@ -278,12 +316,15 @@ void mobileAction(int i){
    stagedGroups.clear();launch(7,{},catalog);
   }break;
  case Thumbnails:
-  if(!catalog||catalog->folder.empty()){warn(L"Thumbnail previews are available after scanning a mounted folder.");break;}
-  if(thumbs::active())thumbs::stop();else thumbs::start(fields[MediaList]);
+  if(!catalog){warn(L"Scan a phone or folder before opening previews.");break;}
+  if(thumbs::active())thumbs::stop();
+  else if(catalog->folder.empty()){
+   thumbs::start(fields[MediaList],[device=catalog->device](fc::Control& cancel){
+    return mobile::wpdPreviewReader(device,cancel);
+   });
+  }else thumbs::start(fields[MediaList]);
   set(Thumbnails,thumbs::active()?L"Compact list":L"Thumbnails");break;
- case QuickCopy:navigate(Transfer);break;
- case QuickPhone:case BackPhone:navigate(Phone);break;
- case QuickBench:navigate(Bench);break;
+ case BackPhone:navigate(Phone);break;
  case Discover:discover();break;
  case DevicePick:chooseDevice(indexOf(i));break;
  case Mount:choose(Mount,false);break;

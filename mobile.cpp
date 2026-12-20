@@ -220,7 +220,7 @@ fc::Stats backup(const Items& items,const S& destination,Layout layout,bool incr
     root=root.lexically_normal();
     fc::Stats st;
     st.scanning=false;
-    st.files=items.size();
+    st.files=items.size();st.workers=1;st.active=1;st.strategy=L"Verified stream import";
     for(const auto& item:items){
         if(UINT64_MAX-st.total<item.size)throw S(L"Backup size overflow");
         st.total+=item.size;
@@ -261,7 +261,7 @@ fc::Stats backup(const Items& items,const S& destination,Layout layout,bool incr
                 auto readStart=Clock::now();
                 read(item,[&](std::span<const char> data){
                     gate(c);
-                    st.readNs+=ns(readStart);
+                    st.readNs+=ns(readStart);st.readBytes+=data.size();
                     if(data.size()>item.size-received||data.size()>MAXDWORD)throw S(L"Oversized device response");
                     DWORD count=DWORD(data.size());
                     if(!count)return;
@@ -319,7 +319,7 @@ fc::Stats backup(const Items& items,const S& destination,Layout layout,bool incr
             gate(c);
             validateRoot(parent);
             publish(out,target);
-            st.copied++;
+            st.copied++;st.verified++;st.finalBytes+=item.size;
             if(log)log(L"Verified: "+target.native());
         }catch(const Cancelled&){break;}
         catch(...){
@@ -329,7 +329,7 @@ fc::Stats backup(const Items& items,const S& destination,Layout layout,bool incr
         }
         report();
     }
-    return st;
+    st.active=0;return st;
 }
 }
 
@@ -407,9 +407,11 @@ fc::Stats importFolder(const S& folder,const Items& items,const S& destination,L
     auto merge=[&](unsigned k,const fc::Stats& s){
         std::lock_guard guard(lock);
         snapshots[k]=s;
+        total.active=0;total.workers=0;total.verified=total.finalBytes=total.readBytes=0;total.strategy=L"Parallel verified folder import";
         total.written=total.done=total.copied=total.skipped=total.errors=0;
         total.readNs=total.writeNs=total.verifyNs=0;
         for(auto& a:snapshots){
+            total.active+=a.active;total.workers+=a.workers;total.verified+=a.verified;total.finalBytes+=a.finalBytes;total.readBytes+=a.readBytes;
             total.written+=a.written;total.done+=a.done;total.copied+=a.copied;
             total.skipped+=a.skipped;total.errors+=a.errors;
             total.readNs+=a.readNs;total.writeNs+=a.writeNs;total.verifyNs+=a.verifyNs;

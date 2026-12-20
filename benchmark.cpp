@@ -1,3 +1,4 @@
+#include "benchmark.h"
 #include <windows.h>
 #include <objbase.h>
 #include <string>
@@ -6,7 +7,9 @@
 #include <atomic>
 #include <random>
 using namespace std;
-wstring benchmark(wstring dir,int count,atomic_bool& cancel){
+wstring benchmark(wstring dir,int count,atomic_bool& cancel,BenchmarkRates* rates){
+ if(rates)*rates={};
+ BenchmarkRates measured;
  GUID guid;
  if(FAILED(CoCreateGuid(&guid)))return L"Could not create test ID.";
  wchar_t id[50];StringFromGUID2(guid,id,50);
@@ -33,7 +36,10 @@ wstring benchmark(wstring dir,int count,atomic_bool& cancel){
   }
   if(!read&&!FlushFileBuffers(f.h))return L"Flush failed.";
   double elapsed=chrono::duration<double>(chrono::steady_clock::now()-start).count();
-  result+=(read?L"Sequential read (may be cached)    ":L"Sequential write through    ")+to_wstring(int(count/elapsed))+L" MiB/s\r\n";
+  int speed=int(count/elapsed);
+  (read?measured.read:measured.write)=speed;
+  result+=(read?L"Sequential read (may be cached)    ":L"Sequential write through    ")+to_wstring(speed)+L" MiB/s\r\n";
  }
+ if(rates)*rates=measured;
  return result;
 }
