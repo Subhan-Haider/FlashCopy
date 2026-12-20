@@ -14,6 +14,7 @@ struct Job {
     bool verify=true;
     unsigned workers=0;
     bool preview=false;
+    bool sha256=false;
 };
 struct Control { std::atomic_bool pause{},cancel{}; };
 struct Stats {

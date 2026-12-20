@@ -1,0 +1,45 @@
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+ <Product Id="*" UpgradeCode="83F904C6-172D-4577-A4CB-D3F94EB544CC" Name="FlashCopy" Language="1033" Version="0.1.0" Manufacturer="FlashCopy">
+  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
+  <MajorUpgrade DowngradeErrorMessage="A newer FlashCopy is already installed." Schedule="afterInstallInitialize"/>
+  <MediaTemplate EmbedCab="yes"/>
+  <Icon Id="App.ico" SourceFile="installer\flash.ico"/>
+  <Property Id="ARPPRODUCTICON" Value="App.ico"/>
+  <Directory Id="TARGETDIR" Name="SourceDir">
+   <Directory Id="ProgramMenuFolder"/>
+   <Directory Id="LocalAppDataFolder">
+    
+     <Directory Id="INSTALLDIR" Name="FlashCopy">
+      <Component Id="Application" Guid="F39BF728-7293-42C9-89D7-AE9641573B73" Win64="yes">
+       <File Id="GUI" Source="$(var.Bin)\FlashCopy.exe"/>
+       <File Id="CLI" Source="$(var.Bin)\flashcopy-cli.exe"/>
+       <File Id="Help" Source="INSTALL.md"/>
+       <RegistryValue Root="HKCU" Key="Software\FlashCopy\Installer" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+       <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="FlashCopy" Target="[INSTALLDIR]FlashCopy.exe" WorkingDirectory="INSTALLDIR" Icon="App.ico"/>
+       <RemoveFolder Id="CleanEmptyAppDir" On="uninstall"/>
+      </Component>
+      <Component Id="Explorer" Guid="C99E290E-D0F4-4C16-B549-C70C1AD1F667" Win64="yes">
+       <RegistryValue Root="HKCU" Key="Software\FlashCopy\Installer" Name="Explorer" Type="integer" Value="1" KeyPath="yes"/>
+       <?foreach class in *;Directory ?>
+       <RegistryKey Root="HKCU" Key="Software\Classes\$(var.class)\shell\FlashCopy.Transfer">
+        <RegistryValue Type="string" Value="Copy with FlashCopy"/>
+        <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]FlashCopy.exe&quot;,0"/>
+        <RegistryValue Name="MultiSelectModel" Type="string" Value="Single"/>
+        <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLDIR]FlashCopy.exe&quot; &quot;%1&quot;"/>
+       </RegistryKey>
+       <?endforeach?>
+      </Component>
+     </Directory>
+   </Directory>
+  </Directory>
+  <Feature Id="Core" Title="FlashCopy" Description="Desktop app, command line and Start menu shortcut." Level="1" Absent="disallow" AllowAdvertise="no"><ComponentRef Id="Application"/></Feature>
+  <Feature Id="Shell" Title="Explorer menu" Description="Add Copy with FlashCopy for individual files and folders." Level="2" AllowAdvertise="no"><ComponentRef Id="Explorer"/></Feature>
+  <Property Id="INSTALLLEVEL" Value="1"/>
+  <UIRef Id="WixUI_FeatureTree"/>
+  <UI>
+   <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="CustomizeDlg" Order="99">NOT Installed</Publish>
+   <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99">NOT Installed</Publish>
+  </UI>
+ </Product>
+</Wix>
+

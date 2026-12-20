@@ -9,7 +9,7 @@ BOOL WINAPI stop(DWORD e){
 }
 int wmain(int n,wchar_t** a){
  if(n<4){
-  cerr<<"flashcopy-cli copy SOURCE DEST_FOLDER [--source PATH] [--to FOLDER] [--workers 1..16] [--rename] [--size-only]\nMove and update require --confirm. Replace requires --replace --confirm.\n";return 2;
+  cerr<<"flashcopy-cli copy SOURCE DEST_FOLDER [--source PATH] [--to FOLDER] [--workers 1..16] [--rename] [--size-only | --sha256]\nMove and update require --confirm. Replace requires --replace --confirm.\n";return 2;
  }
  fc::Job job;
  wstring op=a[1];
@@ -25,6 +25,7 @@ int wmain(int n,wchar_t** a){
   else if(v==L"--to"&&i+1<n)job.destinations.push_back(a[++i]);
   else if(v==L"--rename")job.conflict=fc::Conflict::Rename;
   else if(v==L"--replace")job.conflict=fc::Conflict::Replace;
+  else if(v==L"--sha256")job.sha256=true;
   else if(v==L"--size-only"&&op==L"copy")job.verify=false;
   else if(v==L"--workers"&&i+1<n){
    wchar_t* end;auto k=wcstol(a[++i],&end,10);

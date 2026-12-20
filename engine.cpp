@@ -1,5 +1,9 @@
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
+#include <bcrypt.h>
+#include <array>
 #include "engine.h"
 #include <algorithm>
 #include <filesystem>
@@ -13,6 +17,24 @@ namespace fs=std::filesystem;
 using P=fs::path;
 using S=std::wstring;
 struct Stop {};
+struct Digest {
+    BCRYPT_HASH_HANDLE hash{};
+    explicit Digest(bool enabled) {
+        if(enabled && BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&hash,nullptr,0,nullptr,0,0)<0)
+            throw S(L"SHA-256 unavailable");
+    }
+    Digest(const Digest&)=delete;
+    ~Digest(){if(hash)BCryptDestroyHash(hash);}
+    void add(char* bytes,DWORD count){
+        if(BCryptHashData(hash,reinterpret_cast<PUCHAR>(bytes),count,0)<0)
+            throw S(L"SHA-256 update failed");
+    }
+    std::array<unsigned char,32> finish(){
+        std::array<unsigned char,32> result{};
+        if(BCryptFinishHash(hash,result.data(),32,0)<0)throw S(L"SHA-256 finalization failed");
+        return result;
+    }
+};
 void check(BOOL ok) {
     if(!ok) throw std::system_error(GetLastError(),std::system_category());
 }
@@ -63,7 +85,10 @@ bool under(const P&a,const P&b){
     return x.size()>=y.size() && CompareStringOrdinal(x.data(),int(y.size()),y.data(),int(y.size()),TRUE)==CSTR_EQUAL;
 }
 struct Item {P src,dst; uint64_t size;};
-void noStreams(const P&p){
+void noStreams(const P&p,HANDLE file){
+    DWORD flags{};
+    check(GetVolumeInformationByHandleW(file,nullptr,0,nullptr,nullptr,&flags,nullptr,0));
+    if(!(flags&FILE_NAMED_STREAMS))return;
     WIN32_FIND_STREAM_DATA d{};
     HANDLE h=FindFirstStreamW(p.c_str(),FindStreamInfoStandard,&d,0);
     check(h!=INVALID_HANDLE_VALUE);
@@ -181,12 +206,17 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                     check(GetFileInformationByHandle(in.h,&meta));
                     if(meta.dwFileAttributes&(FILE_ATTRIBUTE_ENCRYPTED|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE))throw S(L"Unsupported source attributes");
                     if((uint64_t(meta.nFileSizeHigh)<<32|meta.nFileSizeLow)!=size)throw S(L"Source size changed");
-                    if(move)noStreams(src);
+                    noStreams(src,in.h);
+                    if(a&&replace){
+                        File existing(CreateFileW(dst.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+                        noStreams(dst,existing.h);
+                    }
                     P tmp=dst.parent_path()/(L".flashcopy-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetCurrentThreadId())+L"-"+std::to_wstring(i)+L".part");
                     File out(CreateFileW(tmp.c_str(),GENERIC_WRITE|GENERIC_READ|DELETE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
                     try{
                         if(buf.empty()){buf.resize(1024*1024);ref.resize(buf.size());}
-                        for(unsigned pass=0;pass<1u+(j.verify||move);pass++){
+                        Digest sourceHash(j.sha256),targetHash(j.sha256);
+                        for(unsigned pass=0;pass<1u+(j.verify||move||j.sha256);pass++){
                             if(pass){
                                 check(FlushFileBuffers(out.h));
                                 check(SetFilePointerEx(in.h,{},nullptr,FILE_BEGIN));
@@ -200,6 +230,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                                 if(pass){
                                     check(ReadFile(out.h,ref.data(),n,&w,nullptr));
                                     if(w!=n||memcmp(ref.data(),buf.data(),n))throw S(L"Verification failed");
+                                    if(j.sha256){sourceHash.add(buf.data(),n);targetHash.add(ref.data(),n);}
                                 }else{
                                     check(WriteFile(out.h,buf.data(),n,&w,nullptr));
                                     if(w!=n)throw S(L"Short write");
@@ -209,6 +240,7 @@ Stats run(const Job&j,Control&c,std::function<void(const Stats&)> progress,std::
                                 left-=n;
                             }
                         }
+                        if(j.sha256&&sourceHash.finish()!=targetHash.finish())throw S(L"SHA-256 mismatch");
                         LARGE_INTEGER actual{};
                         check(GetFileSizeEx(out.h,&actual));
                         if(uint64_t(actual.QuadPart)!=size)throw S(L"Destination size mismatch");

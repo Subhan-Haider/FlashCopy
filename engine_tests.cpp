@@ -46,6 +46,7 @@ int main(){
     expect(result==data);
     for(int n=0;n<40;n++)std::ofstream(src/("file"+std::to_string(n)))<<n;
     j.mode=fc::Mode::Copy;
+    j.sha256=true;
     expect(run().copied==40);
     fs::remove_all(root);
     std::cout<<"Engine tests passed\n";
