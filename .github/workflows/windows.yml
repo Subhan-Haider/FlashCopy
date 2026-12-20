@@ -1,19 +1,64 @@
-name: Windows native tests
-on: [push, pull_request]
+name: Windows build and release
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-      - shell: msys2 {0}
+      - name: Build and test Windows x64
+        shell: msys2 {0}
         run: |
+          set -eo pipefail
           cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build
+          cmake --build build --parallel 4
           ctest --test-dir build --output-on-failure
+      - name: Assemble standalone and portable downloads
+        shell: pwsh
+        run: |
+          ./installer/github-release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlashCopy-Windows-x64
+          path: release-files/
+          if-no-files-found: error
+
+  prerelease:
+    needs: windows
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FlashCopy-Windows-x64
+          path: downloads
+      - name: Verify downloads and publish prerelease
+        working-directory: downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
+            --title "FlashCopy $GITHUB_REF_NAME for Windows x64" \
+            --notes "Download FlashCopy.exe for the desktop app or extract FlashCopy-portable.zip for the app, command-line tool, license and installation guide. This is an unsigned Windows 11 x64 preview. Test on disposable copies and keep backups before moving or replacing files." \
+            FlashCopy.exe FlashCopy-portable.zip SHA256SUMS.txt

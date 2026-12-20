@@ -9,6 +9,8 @@
 
 ![FlashCopy set to copy a photo folder to another drive, skip existing files and compare every byte](docs/screenshots/transfer.png)
 
+[Windows downloads](https://github.com/Subhan-Haider/FlashCopy/releases) · [Builds and tests](https://github.com/Subhan-Haider/FlashCopy/actions/workflows/windows.yml)
+
 ## First transfer
 
 Open `FlashCopy.exe` from an extracted portable package, use the [Windows installer](INSTALL.md), or [build from source](#build-from-source).
@@ -73,6 +75,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 The six test suites cover transfers, the desktop UI, previews, imports, recovery, and the transfer pipeline. To create the portable ZIP and MSI, run `pwsh -File installer/package.ps1` after building. The packaging script downloads WiX and checks its SHA-256 digest.
+
+### GitHub releases
+
+Pushes, pull requests and manual runs build and test Windows x64. Download the **FlashCopy-Windows-x64** artifact from a successful workflow run. Pushing a version tag matching the executable version (for example, `v0.3.0`) also publishes a GitHub prerelease with the standalone EXE, portable ZIP and SHA-256 checksums.
 
 ### Microsoft Store package
 

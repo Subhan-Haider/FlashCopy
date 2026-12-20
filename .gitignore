@@ -4,3 +4,4 @@ build*/
 *.zip
 *.log
 dist/
+release-files/
