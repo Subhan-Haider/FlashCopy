@@ -3,6 +3,7 @@
   <h1>FlashCopy</h1>
   <p>Preview file transfers, verify copies, and back up photos from your phone.</p>
   <p><strong>Windows 11 x64</strong> · 0.3.0 preview · Native Win32 · <a href="LICENSE">GPL-3.0-only</a></p>
+  <p><a href="https://apps.microsoft.com/detail/9P7GXKZQTKQ7"><strong>View FlashCopy on Microsoft Store</strong></a> · S. Tech Studio</p>
   <p><a href="#first-transfer">First transfer</a> · <a href="#phone-backup">Phone backup</a> · <a href="#command-line">Command line</a> · <a href="#build-from-source">Build from source</a></p>
 </div>
 
@@ -72,6 +73,14 @@ ctest --test-dir build --output-on-failure
 ```
 
 The six test suites cover transfers, the desktop UI, previews, imports, recovery, and the transfer pipeline. To create the portable ZIP and MSI, run `pwsh -File installer/package.ps1` after building. The packaging script downloads WiX and checks its SHA-256 digest.
+
+### Microsoft Store package
+
+With the Windows SDK installed, run `pwsh -File installer/store.ps1` after building. This creates an unsigned x64 desktop package at `dist/FlashCopy.msix` using the [Store manifest](installer/AppxManifest.xml). The package includes the GUI and license. The CLI is available separately in the portable build.
+
+| Store ID | Package family | Publisher |
+| --- | --- | --- |
+| [9P7GXKZQTKQ7](https://apps.microsoft.com/detail/9P7GXKZQTKQ7) | `SubhanStore.FlashCopy_pph7nke828xnm` | S. Tech Studio |
 
 ## Project notes
 
