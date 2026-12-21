@@ -1,0 +1,33 @@
+FlashCopy - End User License Agreement and safety notice
+DRAFT - REQUIRES LEGAL REVIEW BEFORE PUBLIC DISTRIBUTION
+Publisher: S. Tech Studio    Legal name: [Legal company name]
+Contact: [Contact email]    Jurisdiction: [Jurisdiction]
+
+1. Your rights
+FlashCopy is free software licensed under the GNU General Public License, version 3 only (GPLv3). You may run it for personal or business purposes, study its source, modify it, and share copies under GPLv3. The complete license follows this notice in Setup and is available in About. This summary adds no restrictions. If it conflicts with GPLv3, GPLv3 controls. Setup asks you to acknowledge these terms before installation. GPLv3 does not require acceptance just to receive or run a copy.
+
+2. Ownership and third-party components
+Copyright (c) 2026 S. Tech Studio and contributors. Authors retain their respective rights. No endorsement or transfer of trademarks is implied. Other components retain their own licenses. See Third-party notices in About.
+
+3. Privacy and local processing
+You choose the sources and destinations. A scan may read names, timestamps and file contents, including photos for previews. Local history contains job summaries. Saved profiles, reports, recovery records and queues may contain paths or device identifiers. Keep them private. A network or cloud-synced destination may transmit your data under its own policies.
+Ordinary copying requires no account or activation. Checking for updates contacts GitHub over HTTPS, exposing ordinary connection information such as your IP address. Automatic checks are optional. Opening a release page invokes your browser.
+
+4. Updates
+You choose whether to install updates. Review release notes, keep a known working installer and verify the publisher and checksum. Preview builds may be unsigned. This app never installs updates in the background.
+
+5. Transfer and recovery risks
+Keep an independent backup and check that important files open. A move can remove a verified source. Replacement can overwrite older data. Cancellation leaves completed files in place. Power loss, hardware faults and changing files can cause loss. File copies may omit permissions and other metadata. A successful comparison does not predict future disk health.
+
+6. SSDs and phone backups
+This version copies files and does not clone SSDs, partitions or boot records. A disk clone made with another tool can overwrite the entire target. Verify disk identities before cloning. Benchmark writes contribute to drive wear.
+Phones may hide app data and cloud-only files. Unlock the device and confirm that photos, videos and related files were copied before deleting anything. Deleting a synced file may also remove cloud copies. Matching sizes alone do not prove duplication.
+
+7. Warranty and liability
+To the extent permitted by applicable law, the software is provided without warranty, including warranties of fitness and merchantability. Where permitted, the authors and distributors disclaim liability for losses arising from use or inability to use the software, including data loss and business interruption. Mandatory consumer rights and any express written warranty remain unaffected. See GPLv3 sections 15 to 17.
+
+8. Termination and governing law
+GPLv3 section 8 governs termination and reinstatement following violations of its copying, modification or distribution terms. Uninstalling does not revoke rights already granted to other recipients. Applicable mandatory law remains in force. Proposed governing jurisdiction: [Jurisdiction], subject to legal review.
+
+Questions and source requests: [Contact email]
+Source project: https://github.com/Subhan-Haider/FlashCopy

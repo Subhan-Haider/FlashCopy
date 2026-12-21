@@ -1,0 +1,11 @@
+FlashCopy 0.4.0 - Windows x64 preview
+Draft terms require legal review before public distribution.
+
+- New setup wizard with optional per-user installation, Explorer actions and .fcb backup profile handling.
+- Portable desktop edition with session-only transfer history.
+- About, license and component notices available offline.
+- Manual update checks and optional startup notifications for stable releases.
+- Includes the corrected local drive-letter mapping.
+
+Use Windows 11 x64. Windows 10 22H2 x64 is a compatibility target. No native ARM64 build is supplied.
+Keep backups. Two-way synchronization, raw disk cloning and automatic update installation are not included.

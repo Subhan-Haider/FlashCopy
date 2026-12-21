@@ -1,8 +1,9 @@
 #include <windows.h>
+#include "version.h"
 1 ICON "flash.ico"
 1 VERSIONINFO
-FILEVERSION 0,3,0,0
-PRODUCTVERSION 0,3,0,0
+FILEVERSION FC_FILE_VERSION
+PRODUCTVERSION FC_FILE_VERSION
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -12,8 +13,10 @@ BEGIN
   BEGIN
    VALUE "FileDescription", "FlashCopy file transfer"
    VALUE "ProductName", "FlashCopy"
-   VALUE "ProductVersion", "0.3.0"
-   VALUE "FileVersion", "0.3.0.0"
+   VALUE "ProductVersion", FC_VERSION
+   VALUE "FileVersion", FC_FILE_STRING
+   VALUE "CompanyName", "S. Tech Studio"
+   VALUE "LegalCopyright", "Copyright (c) 2026 S. Tech Studio"
   END
  END
  BLOCK "VarFileInfo"
@@ -22,3 +25,44 @@ BEGIN
  END
 END
 1 24 "FlashCopy.manifest"
+101 RCDATA "EULA.txt"
+102 RCDATA "../LICENSE"
+103 RCDATA "THIRD_PARTY_NOTICES.txt"
+104 RCDATA "RELEASE_NOTES.txt"
+201 DIALOGEX 0,0,348,236
+STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "About FlashCopy"
+FONT 10, "Segoe UI"
+BEGIN
+ ICON 1,-1,14,16,24,24
+ LTEXT "FlashCopy",300,51,11,276,16
+ LTEXT "Transfer Faster. Back Up Smarter.",-1,51,28,272,12
+ LTEXT "",301,14,52,320,14
+ LTEXT "Copyright (c) 2026 S. Tech Studio   |   GPL-3.0-only",-1,14,69,320,13
+ LTEXT "Website: [Official website]     Support: [Contact email]",-1,14,85,320,13
+ PUSHBUTTON "License",302,14,105,66,20
+ PUSHBUTTON "Third-party notices",303,85,105,95,20
+ PUSHBUTTON "Release notes",304,185,105,76,20
+ PUSHBUTTON "GitHub",305,266,105,68,20
+ CONTROL "Check GitHub for stable releases at startup",306,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,136,315,15
+ LTEXT "",307,14,158,320,36
+ PUSHBUTTON "Check for updates",308,14,202,105,22
+ DEFPUSHBUTTON "Close",IDOK,264,202,70,22
+END
+202 DIALOGEX 0,0,429,335
+STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "FlashCopy"
+FONT 10, "Segoe UI"
+BEGIN
+ EDITTEXT 310,9,9,411,288,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
+ DEFPUSHBUTTON "Close",IDOK,345,304,75,22
+END
+203 DIALOGEX 0,0,236,83
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_BORDER
+EXSTYLE WS_EX_TOOLWINDOW
+FONT 11, "Segoe UI"
+BEGIN
+ ICON 1,-1,16,25,24,24
+ LTEXT "FlashCopy",300,53,18,170,19
+ LTEXT "Transfer Faster. Back Up Smarter.",-1,53,42,177,18
+END
