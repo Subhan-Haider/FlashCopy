@@ -41,7 +41,7 @@ void panel(HDC dc,int x,int y,int w,int h,S heading,S symbol){
 void drawButton(DRAWITEMSTRUCT& d){
  int i=d.CtlID,w=MulDiv(d.rcItem.right,96,dpi),h=MulDiv(d.rcItem.bottom,96,dpi);
  HDC dc=d.hDC;
- bool nav=i<=Jobs||i==Theme;
+ bool nav=i<=Jobs||i==Theme||i==About;
  bool disabled=d.itemState&ODS_DISABLED,hovered=hot==i&&!disabled,press=d.itemState&ODS_SELECTED;
  bool primary=(i==BackPhone&&page==Cleanup&&reviewNeedsScan())||i==RunNow||i==Search||i==Start||i==Test||i==Go||i==ImportSelected||i==Scan||i==GoBack;
  box(dc,0,0,w,h,nav?railColor():workspaceColor());
@@ -51,7 +51,7 @@ void drawButton(DRAWITEMSTRUCT& d){
   else if(hovered)box(dc,0,0,w,h,dark?side:RGB(243,247,249),15);
   if(active)box(dc,0,(h-19)/2,3,19,accent,3);
   auto c=active?accent:hovered?ink:dark?RGB(203,214,233):RGB(47,68,101);
-  label(dc,9,0,20,h,i==Theme?(dark?L"\uE706":L"\uE708"):glyph[i],icon,dark?c:RGB(63,69,74),true);
+  label(dc,9,0,20,h,i==About?L"\uE946":i==Theme?(dark?L"\uE706":L"\uE708"):glyph[i],icon,dark?c:RGB(63,69,74),true);
   label(dc,39,0,w-43,h,get(i),active?bold:navFont,c);
  }else if(i==PickMode||i==PickConflict||i==PickVerify||i==PickWorkers){
   int actual=i==PickMode?Mode:i==PickConflict?Conflict:i==PickVerify?Verify:Workers;

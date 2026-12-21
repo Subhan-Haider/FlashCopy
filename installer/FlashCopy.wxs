@@ -1,5 +1,5 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
- <Product Id="*" UpgradeCode="83F904C6-172D-4577-A4CB-D3F94EB544CC" Name="FlashCopy" Language="1033" Version="0.3.0" Manufacturer="FlashCopy">
+ <Product Id="*" UpgradeCode="83F904C6-172D-4577-A4CB-D3F94EB544CC" Name="FlashCopy" Language="1033" Version="0.4.0" Manufacturer="FlashCopy">
   <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
   <MajorUpgrade DowngradeErrorMessage="A newer FlashCopy is already installed." Schedule="afterInstallInitialize"/>
   <MediaTemplate EmbedCab="yes"/>

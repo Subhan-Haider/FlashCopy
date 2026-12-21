@@ -23,16 +23,18 @@
 #include <powrprof.h>
 #include <iomanip>
 #include <optional>
+#include <utility>
 using namespace std;
 using S=wstring;
 namespace fs=filesystem;
 #include "benchmark.h"
+#include "product.h"
 S preview(const fc::Job&,atomic_bool&);
 namespace {
 HWND window,fields[140]{};
 HFONT normal,bold,title,icon;
 int dpi=96,page=6,width,height;
-enum {Transfer=1,Queue,Drives,Bench,History,Home,Phone,Gallery,Cleanup,Tuning,Jobs,Source=12,Dest,Files,Folder,Browse,Mode,Conflict,Workers,Verify,Start,Preview,Pause,Cancel,Refresh,TestDir,Choose,Size,Test,Report,Details,Records,Clear,Find,Search,Theme,SaveForm,LoadForm,DevicePick,Discover,Mount,Scan,PhoneInfo,Group,Organize,Policy,OutPath,OutPick,Go,ViewItems,MediaList,Query,Large,SelectAll,ImportSelected,VolumeList=SelectAll+4,StopScan,BackPhone,SaveMobile,OpenMobile,Thumbnails,CheckDuplicates,UseSource,UseTarget,Speed,Buffer,Cap,Ext,Minimum,Maximum,ResumeFiles,Delay,OpenSource,OpenTarget,BeepDone,ReportDone,EndAction,GoBack,Manage,WaitList,Up,Down,Hold,RemoveJob,HoldAll,Export,SaveJobs,ReadJobs,ResetOptions,RunNow,More,RetryMissing,PickMode,PickConflict,PickVerify,PickWorkers,Profiles,DriveList,HistoryList,ControlCount};
+enum {Transfer=1,Queue,Drives,Bench,History,Home,Phone,Gallery,Cleanup,Tuning,Jobs,Source=12,Dest,Files,Folder,Browse,Mode,Conflict,Workers,Verify,Start,Preview,Pause,Cancel,Refresh,TestDir,Choose,Size,Test,Report,Details,Records,Clear,Find,Search,Theme,SaveForm,LoadForm,DevicePick,Discover,Mount,Scan,PhoneInfo,Group,Organize,Policy,OutPath,OutPick,Go,ViewItems,MediaList,Query,Large,SelectAll,ImportSelected,VolumeList=SelectAll+4,StopScan,BackPhone,SaveMobile,OpenMobile,Thumbnails,CheckDuplicates,UseSource,UseTarget,Speed,Buffer,Cap,Ext,Minimum,Maximum,ResumeFiles,Delay,OpenSource,OpenTarget,BeepDone,ReportDone,EndAction,GoBack,Manage,WaitList,Up,Down,Hold,RemoveJob,HoldAll,Export,SaveJobs,ReadJobs,ResetOptions,RunNow,More,RetryMissing,PickMode,PickConflict,PickVerify,PickWorkers,Profiles,DriveList,HistoryList,About,ControlCount};
 static_assert(ControlCount<140);
 int navigation[]={Home,Transfer,Phone,Queue,Jobs,History,Drives,Gallery,Cleanup,Bench,Tuning};
 const wchar_t* names[]={L"",L"File transfer",L"Activity",L"Drives",L"Benchmark",L"History",L"Overview",L"Phone backup",L"Media gallery",L"Storage review",L"Performance",L"Transfer queue"};
@@ -104,6 +106,7 @@ void layout(){
   shown[i]=true;MoveWindow(fields[i],px(a),px(b),px(c),px(d),TRUE);
  };
  int n=0;for(int i:navigation){pos(i,4,n<4?90+35*n:n<6?273+35*(n-4):385+35*(n-6),184,33);n++;}
+ pos(About,4,h-94,184,33);
  pos(Theme,4,h-47,184,36);
  if(page==Transfer){
   int y=targetTop(),top=rulesTop(),col=(w-24)/2;
@@ -307,6 +310,7 @@ void paint(HDC dc){
   if(historyRows.empty())label(dc,x,216,w,historyHeight,get(Find).empty()?L"No transfers yet":L"No matching transfers",normal,dim,true);
  }
 }
+deque<S> sessionRows;
 void records(){
  ifstream f(history,ios::binary);
  S filter=get(Find),all;
@@ -322,11 +326,13 @@ void records(){
    if(!t.empty()&&t.back()==L'\r')t.pop_back();
    if(!t.empty()&&(filter.empty()||FindStringOrdinal(FIND_FROMSTART,t.c_str(),-1,filter.c_str(),-1,TRUE)>=0))historyRows.push_back(t);
   }
-  reverse(historyRows.begin(),historyRows.end());
-  for(auto& entry:historyRows){
-   SendMessage(list,LB_ADDSTRING,0,(LPARAM)entry.c_str());
-   all+=entry+L"\r\n";
-  }
+ }
+ if(product::portable)for(auto& entry:sessionRows)
+  if(filter.empty()||FindStringOrdinal(FIND_FROMSTART,entry.c_str(),-1,filter.c_str(),-1,TRUE)>=0)historyRows.push_back(entry);
+ reverse(historyRows.begin(),historyRows.end());
+ for(auto& entry:historyRows){
+  SendMessage(list,LB_ADDSTRING,0,(LPARAM)entry.c_str());
+  all+=entry+L"\r\n";
  }
  set(Records,all);layout();
 }
@@ -435,7 +441,10 @@ void finish(){
   SYSTEMTIME t;GetLocalTime(&t);wchar_t date[60];
   swprintf(date,60,L"%04d-%02d-%02d %02d:%02d   ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute);
   S row=S(date)+operation+L"   "+status+L"   "+to_wstring(live.copied)+L" copied, "+to_wstring(live.skipped)+L" skipped, "+to_wstring(live.errors)+L" errors";
-  if(!history.empty()){
+  if(product::portable){
+   sessionRows.push_back(row);
+   if(sessionRows.size()>1000)sessionRows.pop_front();
+  }else if(!history.empty()){
    ofstream f(history,ios::app);f<<string(row.begin(),row.end())<<endl;
    if(!f)issues+=L"History could not be saved.";
   }
@@ -531,6 +540,7 @@ void submit(bool dry){
 void action(int);
 #include "menus.inc"
 void action(int i){
+ if(i==About){DialogBox(GetModuleHandle(nullptr),MAKEINTRESOURCE(201),window,product::dialog);return;}
  if(i>=PickMode){designAction(i);return;}
  if(i>=Speed){optionCommand(i);return;}
  if(i>=DevicePick){mobileAction(i);return;}
@@ -587,13 +597,14 @@ void action(int i){
  case Search:records();break;
  }
 }
+S pendingBackup;
 void init(){
  INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&ic);
  DWORD light=1,len=sizeof(light);
  RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&len);
  dark=!light;palette();
  wchar_t local[MAX_PATH];
- if(SUCCEEDED(SHGetFolderPath(window,CSIDL_LOCAL_APPDATA,nullptr,0,local))){
+ if(!product::portable&&SUCCEEDED(SHGetFolderPath(window,CSIDL_LOCAL_APPDATA,nullptr,0,local))){
   auto folder=fs::path(local)/L"FlashCopy";
   error_code e;fs::create_directories(folder,e);
   if(!e)history=folder/L"history.txt";
@@ -602,6 +613,7 @@ void init(){
  edit(Source,true);edit(Dest,true);edit(TestDir);edit(Find);
  for(int i:{Report,Records,Details})edit(i,true,true);
  fields[DriveList]=CreateWindow(L"LISTBOX",L"Local drives",WS_CHILD|WS_TABSTOP|WS_VSCROLL|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT,0,0,0,0,window,(HMENU)DriveList,nullptr,nullptr);
+ button(About,L"About FlashCopy");
  button(Theme,dark?L"Light mode":L"Dark mode");
  button(Files,L"Files");button(Folder,L"Folder");button(Browse,L"Browse");
  button(PickMode,L"Operation");button(PickConflict,L"Existing files");button(PickVerify,L"Verification");button(PickWorkers,L"Parallel files");button(Profiles,L"Profiles");
@@ -624,7 +636,15 @@ void init(){
  SendMessage(fields[Ext],EM_SETCUEBANNER,TRUE,(LPARAM)L"All file types");
  dpi=GetDpiForWindow(window);fonts();layout();controls();DragAcceptFiles(window,TRUE);
  int argc;auto argv=CommandLineToArgvW(GetCommandLine(),&argc);
- if(argv){if(argc>1)navigate(Transfer);for(int i=1;i<argc;i++)append(Source,argv[i]);LocalFree(argv);}
+ if(argv){
+  if(argc==3&&S(argv[1])==L"--backup-profile"&&fs::path(argv[2]).extension()==L".fcb"){
+   pendingBackup=argv[2];navigate(Phone);
+  }else if(argc>1){
+   navigate(Transfer);
+   for(int i=1;i<argc;i++)append(Source,argv[i]);
+  }
+  LocalFree(argv);
+ }
  SetTimer(window,1,250,nullptr);
 }
 LRESULT CALLBACK proc(HWND hwnd,UINT m,WPARAM w,LPARAM l){
@@ -656,7 +676,14 @@ LRESULT CALLBACK proc(HWND hwnd,UINT m,WPARAM w,LPARAM l){
  }
  case WM_NOTIFY:if(((NMHDR*)l)->idFrom==MediaList)return mediaNotify((NMHDR*)l);break;
  case WM_DEVICECHANGE:SetTimer(window,8,1100,nullptr);break;
- case WM_APP+1:if(detector.joinable())discovered();return 0;
+ case product::checked:product::finish(hwnd);return 0;
+ case WM_APP+1:
+  if(detector.joinable())discovered();
+  if(!pendingBackup.empty()){
+   auto path=exchange(pendingBackup,S{});
+   if(page==Phone&&!running)mobileProfile(false,path.c_str());
+  }
+  return 0;
  case WM_COMMAND:
   if(LOWORD(w)==VolumeList){
    if(HIWORD(w)==LBN_SELCHANGE){volumeSelection();if(page==Home)layout();}
@@ -692,9 +719,15 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
  dpi=GetDpiForSystem();
  WNDCLASS wc{};wc.hInstance=h;wc.lpszClassName=L"FlashCopyWindow";wc.lpfnWndProc=proc;
  wc.hIcon=LoadIcon(h,MAKEINTRESOURCE(1));wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClass(&wc);
- if(!CreateWindow(wc.lpszClassName,L"FlashCopy 0.3.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,px(1010),px(812),nullptr,nullptr,h,nullptr))return 1;
+ if(!CreateWindow(wc.lpszClassName,L"FlashCopy " FC_VERSION_W,WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,px(1010),px(812),nullptr,nullptr,h,nullptr))return 1;
  if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&bar))))bar->HrInit();
- discover();ShowWindow(window,show);MSG msg;
+ discover();ShowWindow(window,show);
+ if(show!=SW_HIDE&&!IsIconic(window)){
+  auto splash=CreateDialog(h,MAKEINTRESOURCE(203),window,product::splash);
+  if(splash)ShowWindow(splash,SW_SHOWNOACTIVATE);
+ }
+ if(product::automatic())product::check(window,true);
+ MSG msg;
  while(GetMessage(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&msg.hwnd==fields[HistoryList]&&(GetKeyState(VK_CONTROL)&0x8000)&&msg.wParam=='C'){
    int selectedRow=SendMessage(msg.hwnd,LB_GETCURSEL,0,0);
@@ -709,6 +742,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
   }
   if(!IsDialogMessage(window,&msg)){TranslateMessage(&msg);DispatchMessage(&msg);}
  }
+ if(product::worker.joinable())product::worker.join();
  if(bar)bar->Release();
  CoUninitialize();return 0;
 }

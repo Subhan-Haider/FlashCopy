@@ -2,7 +2,7 @@
   <img src="installer/flash.png" width="76" alt="">
   <h1>FlashCopy</h1>
   <p>Preview file transfers, verify copies, and back up photos from your phone.</p>
-  <p><strong>Windows 11 x64</strong> · 0.3.0 preview · Native Win32 · <a href="LICENSE">GPL-3.0-only</a></p>
+  <p><strong>Windows 11 x64</strong> · 0.4.0 preview · Native Win32 · <a href="LICENSE">GPL-3.0-only</a></p>
   <p><a href="https://apps.microsoft.com/detail/9P7GXKZQTKQ7"><strong>View FlashCopy on Microsoft Store</strong></a> · S. Tech Studio</p>
   <p><a href="#first-transfer">First transfer</a> · <a href="#phone-backup">Phone backup</a> · <a href="#command-line">Command line</a> · <a href="#build-from-source">Build from source</a></p>
 </div>
@@ -13,7 +13,7 @@
 
 ## First transfer
 
-Open `FlashCopy.exe` from an extracted portable package, use the [Windows installer](INSTALL.md), or [build from source](#build-from-source).
+Run `FlashCopyPortable.exe`, use the [FlashCopySetup.exe wizard](INSTALL.md), or [build from source](#build-from-source).
 
 1. In **File transfer**, drag in a folder or choose **Files**. Use **Browse** to select an existing destination folder.
 2. For a first run, keep **Copy**, **Skip**, and **Compare every byte**. Your originals stay in place and existing files are skipped.
@@ -74,11 +74,13 @@ ctest --test-dir build --output-on-failure
 .\build\FlashCopy.exe
 ```
 
-The six test suites cover transfers, the desktop UI, previews, imports, recovery, and the transfer pipeline. To create the portable ZIP and MSI, run `pwsh -File installer/package.ps1` after building. The packaging script downloads WiX and checks its SHA-256 digest.
+The six test suites cover transfers, the desktop UI, previews, imports, recovery, and the transfer pipeline. Use [the release guide](INSTALL.md#build-and-release) to install Inno Setup and generate Windows packages.
 
 ### GitHub releases
 
-Pushes, pull requests and manual runs build and test Windows x64. Download the **FlashCopy-Windows-x64** artifact from a successful workflow run. Pushing a version tag matching the executable version (for example, `v0.3.0`) also publishes a GitHub prerelease with the standalone EXE, portable ZIP and SHA-256 checksums.
+Pushes, pull requests and manual runs build Windows x64, run tests and exercise the per-user installer. Download the **FlashCopy-Windows-x64** artifact from a successful run. A matching version tag also publishes a GitHub prerelease with setup, desktop and portable executables, the portable ZIP, legal documents, release notes and SHA-256 checksums.
+
+This development version has draft terms. Complete signing and legal review before publishing a new tag.
 
 ### Microsoft Store package
 

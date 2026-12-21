@@ -267,7 +267,7 @@ void useFolder(const S& path){
  folder=path;auto pick=fields[DevicePick];
  SendMessage(pick,CB_DELETESTRING,0,0);SendMessage(pick,CB_INSERTSTRING,0,(LPARAM)path.c_str());chooseDevice(0);
 }
-void mobileProfile(bool save){
+void mobileProfile(bool save,const wchar_t* profile=nullptr){
  wchar_t path[32768]{};OPENFILENAME of{sizeof(of)};
  of.hwndOwner=window;of.lpstrFile=path;of.nMaxFile=32768;
  of.lpstrFilter=L"Backup profiles\0*.fcb\0";of.lpstrDefExt=L"fcb";
@@ -280,8 +280,8 @@ void mobileProfile(bool save){
   f.options={unsigned(k>0),unsigned(indexOf(Organize)),unsigned(indexOf(Group)),unsigned(indexOf(Policy)*2)};
   if(GetSaveFileName(&of)&&(fs::path(path).extension()!=L".fcb"||!profiles::save(path,f)))warn(L"Could not save .fcb profile.");
  }else{
-  of.Flags|=OFN_FILEMUSTEXIST;if(!GetOpenFileName(&of))return;
-  if(!profiles::load(path,f)||f.options[0]>1||(f.options[3]!=0&&f.options[3]!=2)){warn(L"Invalid profile.");return;}
+  of.Flags|=OFN_FILEMUSTEXIST;if(!profile&&!GetOpenFileName(&of))return;
+  if(!profiles::load(profile?profile:path,f)||f.options[0]>1||(f.options[3]!=0&&f.options[3]!=2)){warn(L"Invalid profile.");return;}
   if(f.options[0]){
    auto it=find_if(connected.begin(),connected.end(),[&](auto& d){return d.id==f.source;});
    if(it==connected.end()){warn(L"Reconnect the saved device and refresh before opening this profile.");return;}

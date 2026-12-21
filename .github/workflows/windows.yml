@@ -28,11 +28,24 @@ jobs:
           set -eo pipefail
           cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 4
-          ctest --test-dir build --output-on-failure
-      - name: Assemble standalone and portable downloads
+          for binary in build/FlashCopy.exe build/FlashCopyPortable.exe build/flashcopy-cli.exe; do
+            objdump -p "$binary" | grep "DLL Name" > "$binary.imports"
+            if grep -Ei 'lib(gcc|stdc|winpthread)|msys-2' "$binary.imports"; then
+              echo "Unexpected toolchain dependency in $binary"
+              exit 1
+            fi
+          done
+      - name: Run tests and package Windows downloads
         shell: pwsh
         run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup unavailable' }
+          }
           ./installer/github-release.ps1
+      - name: Test installation and removal
+        shell: pwsh
+        run: ./installer/test-install.ps1 -Out release-files
       - uses: actions/upload-artifact@v4
         with:
           name: FlashCopy-Windows-x64
@@ -60,5 +73,5 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
             --title "FlashCopy $GITHUB_REF_NAME for Windows x64" \
-            --notes "Download FlashCopy.exe for the desktop app or extract FlashCopy-portable.zip for the app, command-line tool, license and installation guide. This is an unsigned Windows 11 x64 preview. Test on disposable copies and keep backups before moving or replacing files." \
-            FlashCopy.exe FlashCopy-portable.zip SHA256SUMS.txt
+            --notes-file RELEASE_NOTES.txt \
+            *.exe *.zip *.txt verify-update.ps1
